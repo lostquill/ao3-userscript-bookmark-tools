@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.7
+// @version      1.8
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR"): move completed works in one go, from your lists or from a work's page
 // @author       LostQuill
 // @license      MIT
@@ -75,84 +75,206 @@
   const targetLabel = () => GM_getValue('label', '') || 'TBR';
   const wipLabel = () => GM_getValue('wipLabel', '') || 'WIP';
 
-  // Settings on their own, from the Tampermonkey menu, on any page
-  function askSettings() {
-    if (!askCollections()) return;
-    const answer = prompt(
-      "Bookmarks created by the 'Add to' button on a work's page: 'public' or 'private'?",
-      GM_getValue('private', false) ? 'private' : 'public'
-    );
-    if (answer !== null) {
-      const choice = answer.trim().toLowerCase();
-      if (choice !== 'public' && choice !== 'private') { alert("Type 'public' or 'private'."); return; }
-      GM_setValue('private', choice === 'private');
-    }
-    alert('Settings saved. Reload the page to update the buttons.');
+  // --- Dialogs --------------------------------------------------------------
+  // The script's own dialogs, built with AO3's markup so the site skin styles them.
+
+  // Small DOM builder: h('a', { href: '#', textContent: 'Cancel' }, ...children)
+  function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    Object.assign(el, props);
+    el.append(...children.filter(c => c !== null && c !== false && c !== undefined));
+    return el;
   }
 
-  function askCollections() {
-    const target = (prompt(
-      'Target collection: where completed works go (short name, as in its URL):',
-      GM_getValue('target', '')
-    ) || '').trim();
-    if (!target) return null;
+  const STYLE = `
+    .abt-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; display: flex;
+      align-items: center; justify-content: center; padding: 1em; background: rgba(0, 0, 0, 0.5); }
+    .abt-box { box-sizing: border-box; width: 36em; max-width: 100%; max-height: 90vh; overflow: auto;
+      padding: 1em 1.5em; border: 1px solid; border-radius: 0.5em; text-align: left;
+      box-shadow: 0 0.25em 1.5em rgba(0, 0, 0, 0.4); }
+    .abt-box h3 { margin: 0 0 0.75em; }
+    .abt-box h4 { margin: 1em 0 0.4em; }
+    .abt-box p { margin: 0.6em 0; }
+    .abt-box label { display: block; }
+    .abt-box input[type="text"] { box-sizing: border-box; width: 100%; margin: 0; }
+    .abt-row { display: grid; grid-template-columns: 6em 1fr 7em 6em; gap: 0.5em; align-items: center; margin: 0.4em 0; }
+    .abt-box ol.abt-list { max-height: 11em; overflow: auto; margin: 0.5em 0 1.25em !important; padding: 0 0 0 2.5em !important; }
+    .abt-box ol.abt-list li { display: list-item !important; list-style: decimal outside !important; margin: 0; padding: 0.1em 0; }
+    .abt-hint { font-size: 0.875em; opacity: 0.8; }
+    .abt-nowrap { white-space: nowrap; }
+    .abt-error { font-weight: bold; }
+    .abt-box details { margin: 0.8em 0; }
+    .abt-box summary { cursor: pointer; }
+    .abt-box p.submit.actions { display: block !important; float: none !important; width: auto !important; margin: 1em 0 0 !important; text-align: right !important; }
+    .abt-box p.submit.actions a { margin-right: 0.5em; }
+    @media (max-width: 42em) { .abt-row { grid-template-columns: 1fr; } }
+  `;
 
-    // Never asked before: suggest the collection of the current page
+  // The first solid background behind the page's content: the skin's own colour
+  function skinBackground() {
+    for (let node = document.querySelector('#main') || document.body; node; node = node.parentElement) {
+      const colour = getComputedStyle(node).backgroundColor;
+      if (colour && colour !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(colour)) return colour;
+    }
+    return '#fff';
+  }
+
+  // Opens a dialog and resolves with what build() passes to close(), or null when the
+  // dialog is dismissed (Escape, or a click outside). build(form, close) fills the form
+  // and may return the element to focus.
+  function openDialog(title, build) {
+    if (!document.getElementById('abt-style')) {
+      document.head.append(h('style', { id: 'abt-style', textContent: STYLE }));
+    }
+    return new Promise(resolve => {
+      const form = h('form', {}, h('h3', { className: 'heading', textContent: title }));
+      const box = h('div', { className: 'abt-box' }, form);
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.style.background = skinBackground();
+      const overlay = h('div', { className: 'abt-overlay' }, box);
+
+      const onKey = e => { if (e.key === 'Escape') close(null); };
+      function close(value) {
+        document.removeEventListener('keydown', onKey);
+        overlay.remove();
+        resolve(value);
+      }
+      document.addEventListener('keydown', onKey);
+      overlay.addEventListener('mousedown', e => { if (e.target === overlay) close(null); });
+
+      const focus = build(form, close);
+      // Inside #main, so the dialog gets the same text and form styles as the page
+      (document.querySelector('#main') || document.body).append(overlay);
+      (focus || form.querySelector('input[type="submit"]')).focus();
+    });
+  }
+
+  // The row of buttons at the bottom of a dialog; "Cancel" is left out when cancel is null
+  function dialogActions(submitText, cancel) {
+    const submit = h('input', { type: 'submit', value: submitText });
+    const link = cancel && h('a', { href: '#', textContent: 'Cancel' });
+    if (link) link.addEventListener('click', e => { e.preventDefault(); cancel(); });
+    return { submit, row: h('p', { className: 'submit actions' }, link, submit) };
+  }
+
+  // A message with an OK button, instead of the browser's alert()
+  function say(text) {
+    return openDialog('AO3 Bookmark Tools', (form, close) => {
+      text.split('\n\n').forEach(part => form.append(h('p', { textContent: part })));
+      form.append(dialogActions('OK', null).row);
+      form.addEventListener('submit', e => { e.preventDefault(); close(true); });
+    });
+  }
+
+  const HINT = () => h('p', { className: 'abt-hint' },
+    "Use a collection's short name: the part after ",
+    h('span', { className: 'abt-nowrap', textContent: '/collections/' }),
+    ' in its URL.');
+
+  // The settings, on any page. Resolves with the saved collections, or null when cancelled.
+  function settingsDialog() {
+    return openDialog('Bookmark Tools settings', (form, close) => {
+      const field = (id, value) => h('input', { type: 'text', id, value });
+      const target = field('abt-target', GM_getValue('target', ''));
+      const label = field('abt-label', targetLabel());
+      const wip = field('abt-wip', GM_getValue('source', '') || '');
+      const wipName = field('abt-wip-label', wipLabel());
+      const isPrivate = h('input', { type: 'checkbox', checked: !!GM_getValue('private', false) });
+      const error = h('p', { className: 'abt-error' });
+      const row = (input, name) => h('div', { className: 'abt-row' },
+        h('label', { htmlFor: input.id, textContent: 'Collection' }), input,
+        h('label', { htmlFor: name.id, textContent: 'Button name' }), name);
+
+      form.append(
+        h('h4', { className: 'heading', textContent: 'Completed works go to' }),
+        row(target, label),
+        h('h4', { className: 'heading', textContent: 'Works in progress go to (optional)' }),
+        row(wip, wipName),
+        HINT(),
+        h('h4', { className: 'heading', textContent: "Bookmarks created from a work's page" }),
+        h('label', {}, isPrivate, ' Private'),
+        error,
+        dialogActions('Save', () => close(null)).row
+      );
+
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const names = { target: target.value.trim(), wip: wip.value.trim() };
+        if (!names.target) { error.textContent = 'The collection for completed works is required.'; target.focus(); return; }
+        if (same(names.target, names.wip)) { error.textContent = 'The two collections must be different.'; wip.focus(); return; }
+        GM_setValue('target', names.target);
+        GM_setValue('source', names.wip);
+        GM_setValue('label', label.value.trim() || 'TBR');
+        GM_setValue('wipLabel', wipName.value.trim() || 'WIP');
+        GM_setValue('private', isPrivate.checked);
+        refreshLabels();
+        close(names);
+      });
+      return target;
+    });
+  }
+
+  // What to do with a whole list, asked once the list has been checked.
+  //   first: the first page of results; plan: what the button offers (see listPlan)
+  // Resolves with the configuration of the run, or null when cancelled.
+  function bulkDialog(complete, first, plan) {
     const page = pageCollection();
-    const savedWip = GM_getValue('source', null);
-    const suggested = savedWip !== null ? savedWip : (page && !same(page, target) ? page : '');
-    const wipAnswer = prompt(
-      'Optional: collection to remove the works from when they move, such as your works-in-progress collection.\n' +
-      'Leave empty to only add them to the target.',
-      suggested
-    );
-    if (wipAnswer === null) return null;
-    const wip = wipAnswer.trim();
-    if (wip && same(wip, target)) { alert('The two collections must be different.'); return null; }
+    const kind = complete ? 'completed' : 'in-progress';
+    const count = first.works.length;
+    return openDialog(`${complete ? 'Completed works' : 'Works in progress'} in ${page}`, (form, close) => {
+      const dest = h('input', { type: 'text', id: 'abt-dest', value: plan.add || '' });
+      const remove = h('input', { type: 'checkbox', checked: !!plan.remove });
+      const limit = h('input', { type: 'text', id: 'abt-limit' });
+      const dryRun = h('input', { type: 'checkbox' });
+      const error = h('p', { className: 'abt-error' });
+      const actions = dialogActions('', () => close(null));
+      const refresh = () => {
+        actions.submit.value = `${remove.checked ? 'Move' : 'Add'} ${count}${first.next ? '+' : ''} bookmark${count === 1 && !first.next ? '' : 's'}`;
+      };
+      remove.addEventListener('change', refresh);
+      refresh();
 
-    const label = (prompt('Name of the target shown on the buttons:', targetLabel()) || '').trim() || targetLabel();
-    if (wip) {
-      const name = (prompt('Name of the optional collection shown on the buttons:', wipLabel()) || '').trim() || wipLabel();
-      GM_setValue('wipLabel', name);
-    }
+      form.append(
+        h('p', {},
+          h('strong', { textContent: first.next ? `${count} or more` : String(count) }),
+          ` ${kind} bookmark${count === 1 && !first.next ? '' : 's'} of yours found` +
+          (first.next ? '. Only the first page is listed here; every page will be processed.' : ':')),
+        h('ol', { className: 'abt-list' }, ...first.works.map(work =>
+          h('li', {}, work.url ? h('a', { href: work.url, target: '_blank', textContent: work.title }) : work.title))),
+        h('label', { htmlFor: dest.id, textContent: 'Add them to' }),
+        dest,
+        HINT(),
+        h('label', {}, remove, ` Remove them from ${page} (this collection)`),
+        h('details', {},
+          h('summary', { textContent: 'More options' }),
+          h('label', { htmlFor: limit.id, textContent: 'Maximum number of bookmarks (empty = all)' }),
+          limit,
+          h('label', {}, dryRun, ' Dry run: change nothing, list in the console (F12) what would be done')),
+        error,
+        actions.row
+      );
 
-    GM_setValue('target', target);
-    GM_setValue('source', wip);
-    GM_setValue('label', label);
-    refreshLabels();
-    return { target, wip };
-  }
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const name = dest.value.trim();
+        const now = savedCollections();
+        const other = now && (complete ? now.wip : now.target); // the saved collection for the other kind of works
+        const max = limit.value.trim() ? Number(limit.value) : Infinity;
+        let problem = '';
+        if (!name) problem = 'Type the name of a collection.';
+        else if (same(name, page)) problem = `These bookmarks are already in ${page}.`;
+        else if (other && same(name, other)) problem = `${other} is your collection for ${complete ? 'works in progress' : 'completed works'}.`;
+        else if (max !== Infinity && !(Number.isInteger(max) && max > 0)) problem = 'The maximum must be a positive whole number.';
+        if (problem) { error.textContent = problem; return; }
 
-  function askConfig() {
-    const collections = askCollections();
-    if (!collections) return null;
-
-    const modeStr = prompt("Mode: 'move' (also remove from the optional collection) or 'add' (only add to the target):", 'move');
-    if (modeStr === null) return null;
-    const mode = modeStr.trim().toLowerCase();
-    if (mode !== 'move' && mode !== 'add') { alert('Invalid mode.'); return null; }
-
-    const limitStr = prompt('Maximum number of bookmarks to process (empty = all):', '');
-    if (limitStr === null) return null;
-    const limit = limitStr.trim() ? Number(limitStr) : Infinity;
-    if (limit !== Infinity && !(Number.isInteger(limit) && limit > 0)) {
-      alert('The maximum must be a positive whole number.');
-      return null;
-    }
-
-    const dryRun = !confirm(
-      'OK = save the changes for real\n' +
-      'Cancel = dry run (nothing is modified, results in the console)'
-    );
-    return { add: collections.target, remove: mode === 'move' ? collections.wip : '', limit, dryRun };
-  }
-
-  // Says why the whole list can't be processed here, or returns false when all is fine
-  function wrongPage(collections) {
-    const page = pageCollection();
-    if (!page || !onBookmarkList()) return 'Open the bookmarks of a collection first.';
-    if (same(page, collections.target)) return `This is the target collection (${collections.target}): nothing to move here.`;
-    return false;
+        // What is typed here becomes the saved collection for this kind of works
+        GM_setValue(complete ? 'target' : 'source', name);
+        refreshLabels();
+        close({ add: name, remove: remove.checked ? page : '', complete, limit: max, dryRun: dryRun.checked });
+      });
+      return plan.add ? actions.submit : dest;
+    });
   }
 
   // --- Moving bookmarks -----------------------------------------------------
@@ -216,22 +338,27 @@
     return start.href;
   }
 
-  // Reads one page of results: the IDs of YOUR bookmarks of completed works, or of
-  // works in progress (only bookmarks with an "Edit" link are yours), and the URL
-  // of the next page
+  // Reads one page of results: YOUR bookmarks of completed works, or of works in
+  // progress (only bookmarks with an "Edit" link are yours), and the URL of the next
+  // page. Each bookmark comes as { id, title, url }, the last two being the work's.
   async function readPage(url, complete = true) {
     await pace();
     const doc = await request(url);
-    const ids = [];
+    const works = [];
     doc.querySelectorAll('li.bookmark').forEach(li => {
       const edit = li.querySelector('a[href*="/bookmarks/"][href$="/edit"]');
       const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
       if (!m) return;
       if (!li.querySelector(complete ? '.required-tags .complete-yes' : '.required-tags .complete-no')) return;
-      ids.push(m[1]);
+      const heading = li.querySelector('.header .heading a');
+      works.push({
+        id: m[1],
+        title: heading ? heading.textContent.trim() : `Bookmark ${m[1]}`,
+        url: heading ? new URL(heading.getAttribute('href'), BASE).href : '',
+      });
     });
     const next = doc.querySelector('ol.pagination li.next a');
-    return { ids, next: next ? new URL(next.getAttribute('href'), BASE).href : null };
+    return { works, next: next ? new URL(next.getAttribute('href'), BASE).href : null };
   }
 
   // config.complete: process completed works (the default) or works in progress
@@ -242,14 +369,14 @@
     const kind = complete ? 'completed' : 'in-progress';
 
     // 1. Collect the bookmarks to process, page after page
-    const ids = new Set(firstPage ? firstPage.ids : []);
+    const ids = new Set(firstPage ? firstPage.works.map(work => work.id) : []);
     let url = firstPage ? firstPage.next : listUrl(complete);
     let page = firstPage ? 2 : 1;
     while (url) {
       console.log(`Reading page ${page}:`, url);
       onProgress(`Reading page ${page}…`);
       const result = await readPage(url, complete);
-      result.ids.forEach(id => ids.add(id));
+      result.works.forEach(work => ids.add(work.id));
       url = result.next;
       page++;
     }
@@ -257,7 +384,7 @@
     const list = [...ids].slice(0, config.limit);
     console.log(`${ids.size} ${kind} bookmark(s) of yours found, ${list.length} to process.`);
     if (!list.length) {
-      alert(`Nothing to do: no ${kind} bookmark of yours was found in this list.`);
+      say(`Nothing to do: no ${kind} bookmark of yours was found in this list.`);
       return;
     }
 
@@ -272,7 +399,7 @@
     const result = config.dryRun ? `Dry run done: ${count.planned} to change` : `Done: ${count.ok} changed`;
     const summary = `${result}, ${count.skipped} already up to date, ${count.fail} failed. Details in the console (F12).`;
     console.log(summary);
-    alert(summary);
+    say(summary);
   }
 
   // --- Starting a run -------------------------------------------------------
@@ -282,35 +409,40 @@
   let queue = Promise.resolve();
 
   function busy() {
-    if (running || pending) alert('A run is already in progress in this tab.');
+    if (running || pending) say('A run is already in progress in this tab.');
     return running || pending > 0;
   }
 
-  // Advanced run from the Tampermonkey menu: add mode, maximum, dry run
-  GM_registerMenuCommand('Move completed bookmarks…', async () => {
-    if (busy()) return;
-    if (!pageCollection() || !onBookmarkList()) { alert('Open the bookmarks of a collection first.'); return; }
-    const config = askConfig();
-    if (!config) return;
-    const problem = wrongPage(savedCollections());
-    if (problem) { alert(problem); return; }
+  // --- Settings entries -----------------------------------------------------
 
-    alert('Started. Keep this tab open; progress is shown in the console (F12).');
-    running = true;
-    try {
-      await run(config);
-    } catch (e) {
-      console.error(e);
-      alert('Error: ' + e.message);
-    } finally {
-      running = false;
+  async function openSettings() {
+    if (busy()) return;
+    // Buttons depend on the settings: reload so that they all match the new ones
+    if (await settingsDialog()) location.reload();
+  }
+
+  // In the Tampermonkey menu…
+  GM_registerMenuCommand('Bookmark Tools settings…', openSettings);
+
+  // …and in the "Userscripts" menu of AO3's navigation bar. That menu is a convention
+  // shared by AO3 userscripts: the first script that needs it creates it.
+  function addToUserscriptsMenu() {
+    let menu = document.querySelector('#scriptconfig .dropdown-menu');
+    if (!menu) {
+      const nav = document.querySelector('#header ul.primary.navigation.actions');
+      if (!nav) return;
+      const toggle = h('a', { className: 'dropdown-toggle', href: '/', textContent: 'Userscripts' });
+      toggle.setAttribute('data-toggle', 'dropdown');
+      toggle.setAttribute('data-target', '#');
+      toggle.addEventListener('click', e => e.preventDefault());
+      menu = h('ul', { className: 'menu dropdown-menu' });
+      nav.insertBefore(h('li', { className: 'dropdown', id: 'scriptconfig' }, toggle, menu), nav.querySelector('li.search'));
     }
-  });
-
-  GM_registerMenuCommand('Bookmark Tools settings…', () => {
-    if (busy()) return;
-    askSettings();
-  });
+    const entry = h('a', { href: '#', textContent: 'Bookmark Tools' });
+    entry.addEventListener('click', e => { e.preventDefault(); openSettings(); });
+    menu.append(h('li', { className: 'abt-menu' }, entry));
+  }
+  addToUserscriptsMenu();
 
   // --- Buttons on the page --------------------------------------------------
 
@@ -342,30 +474,24 @@
       // Look first: no question is asked when there is nothing to move
       a.textContent = 'Checking…';
       const first = await readPage(listUrl(complete), complete);
-      if (!first.ids.length && !first.next) {
-        alert(`No ${complete ? 'completed work' : 'work in progress'} in this list: nothing to move.`);
+      if (!first.works.length && !first.next) {
+        say(`No ${complete ? 'completed work' : 'work in progress'} of yours in this list: nothing to do.`);
         return;
       }
 
-      if (!savedCollections() && !askCollections()) return;
       const plan = listPlan(complete, () => false);
       if (!plan || !onBookmarkList()) {
-        alert('Nothing to do: with these collections, these works are already where they belong.');
+        say('Nothing to do: with these collections, these works are already where they belong.');
         return;
       }
 
-      const found = first.next ? `${first.ids.length} or more (several pages)` : first.ids.length;
-      const ok = confirm(
-        `${complete ? 'Completed' : 'In-progress'} bookmarks found: ${found}.\n\n` +
-        `Add them to ${plan.add}` + (plan.remove ? ` and remove them from ${plan.remove}?` : '?') + '\n\n' +
-        'Keep this tab open until the summary appears.'
-      );
-      if (!ok) return;
-      const config = { add: plan.add, remove: plan.remove, complete, limit: Infinity, dryRun: false };
+      a.textContent = 'Waiting for you…';
+      const config = await bulkDialog(complete, first, plan);
+      if (!config) return;
       await run(config, text => { a.textContent = text; }, first);
     } catch (e) {
       console.error(e);
-      alert('Error: ' + e.message);
+      say('Error: ' + e.message);
     } finally {
       running = false;
       delete a.dataset.state;
@@ -397,13 +523,13 @@
     };
   }
 
-  function onMoveOneClick(a, id, getPlan) {
+  async function onMoveOneClick(a, id, getPlan) {
     if (a.dataset.state) return; // already queued, moving or moved
-    if (running) { alert('A run is already in progress in this tab.'); return; }
-    if (!savedCollections() && !askCollections()) return;
+    if (running) { say('A run is already in progress in this tab.'); return; }
+    if (!savedCollections() && !(await settingsDialog())) return;
     const plan = getPlan();
     if (!plan) {
-      alert('Nothing to do: this work is already where it belongs, or no collection is set for it.');
+      say('Nothing to do: this work is already where it belongs, or no collection is set for it.');
       return;
     }
 
@@ -428,7 +554,6 @@
 
   // Buttons only appear on a collection's pages: its bookmarks, and its home page
   const collection = pageCollection();
-  const saved = savedCollections();
   if (collection) {
     // 1. Buttons for the whole list of bookmarks, next to AO3's own page actions: one for
     //    the completed works, one for the works in progress. Same rule as for one bookmark,
@@ -515,10 +640,10 @@
 
   async function onWorkClick(a) {
     if (a.dataset.state) return; // already running or done
-    if (!savedCollections() && !askCollections()) return;
+    if (!savedCollections() && !(await settingsDialog())) return;
     const plan = workPlan();
     if (!plan) {
-      alert('Nothing to do: this work is already where it belongs, or no collection is set for it.');
+      say('Nothing to do: this work is already where it belongs, or no collection is set for it.');
       refreshLabels();
       return;
     }
@@ -545,7 +670,7 @@
       console.error(e);
       delete a.dataset.state;
       a.textContent = 'Failed, retry?';
-      alert('Error: ' + e.message);
+      say('Error: ' + e.message);
     }
   }
 

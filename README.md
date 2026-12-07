@@ -14,7 +14,8 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 - Goes through every page of results
 - Only edits your own bookmarks
 - Keeps your bookmark notes and tags
-- Dry run mode to preview the changes
+- Shows the works it found and asks before changing a whole list, with a dry run mode
+- Dialogs that follow your AO3 skin, and a settings entry in the navigation bar
 - Optional limit on the number of bookmarks per run
 - Waits 10 seconds between requests and backs off if AO3 asks it to slow down
 
@@ -25,19 +26,29 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 
 ## Settings
 
-The first time you click one of its buttons, the script asks for:
+Open the settings from the **Userscripts** menu in AO3's navigation bar, then **Bookmark Tools**. The same entry exists in the Tampermonkey menu, as **Bookmark Tools settings…** The settings also open by themselves the first time you click one of the script's buttons.
 
-- the **target collection**: its short name, the part after `/collections/` in the URL
-- an **optional collection** to remove works from when they move, such as your works-in-progress collection. Leave it empty to only add works to the target
+- **Completed works go to**: your target collection. Type its short name, the part after `/collections/` in its URL
+- **Works in progress go to**: an optional second collection. Leave it empty if you only want to add completed works to the target
 - the **names shown on the buttons** ("TBR" and "WIP" by default)
+- whether the bookmarks the script creates from a work's page are **private** (they are public by default)
 
-They are remembered afterwards. To change them, click the Tampermonkey icon, then **Bookmark Tools settings…**, and reload the page. That menu also lets you choose whether the bookmarks the script creates are public (the default) or private.
+The **Userscripts** menu is shared by several AO3 userscripts: if none of yours has created it yet, this script does.
 
 ## In a collection's bookmarks
 
 1. Log in to AO3.
 2. Open the bookmarks of a collection, for example your "WIP" collection. Any filter you apply is respected. There is no need to filter on completed works: the script adds `complete:true` to the search by itself, so it only reads the pages of completed works.
-3. Click **Move completed → TBR** at the top of the list, next to AO3's own buttons. The script first checks the list: if no work is completed, it says so and stops. Otherwise it tells you how many it found and asks you to confirm. Progress is shown in the button.
+3. Click **Move completed → TBR** at the top of the list, next to AO3's own buttons. The script first checks the list: if no work is completed, it says so and stops.
+4. Otherwise a dialog lists the works it found, with links to them. Nothing has been changed yet. Check the collection they will be added to, then click **Move … bookmarks**. Progress is shown in the button, and a summary appears at the end.
+
+In that dialog you can also:
+
+- change the collection the works are added to. What you type becomes the saved setting
+- untick **Remove them from … (this collection)** to only add the works, or tick it on another collection's page to move them out of that one
+- under **More options**, set a maximum number of bookmarks, or ask for a **dry run**: nothing is modified, and the console (F12) lists what would be done
+
+When the results span several pages, the dialog only lists the first one, but every page is processed.
 
 To move a single work instead, click **Move to TBR** on its bookmark, between **Delete** and **Add To Collection**. You can click several in a row: they are queued.
 
@@ -73,15 +84,6 @@ Nothing changes on the click itself: the script first counts the works, then ask
 
 The script's buttons only appear on a collection's pages, never on the list of all your bookmarks.
 
-### Dry run, add mode and other options
-
-On the bookmarks of a collection, click the Tampermonkey icon, then **Move completed bookmarks…** It asks for:
-
-- the collections and button names
-- the mode: `move`, or `add` to never remove the work from the optional collection
-- an optional maximum number of bookmarks
-- **Cancel** for a dry run (nothing is modified), **OK** to save the changes
-
 ## On a work's page
 
 A button appears next to AO3's **Bookmark** button when the work is not where it belongs. One click is enough: there is no confirmation.
@@ -103,7 +105,7 @@ A button appears next to AO3's **Bookmark** button when the work is not where it
 
 Keep the tab open until the summary appears. Details are in the browser console (F12).
 
-Expect at least 10 seconds per page of completed works, then 10 seconds per bookmark. The Tampermonkey menu's **Move completed bookmarks…** only handles completed works.
+Expect at least 10 seconds per page of completed works, then 10 seconds per bookmark.
 
 After a change, AO3 can take a minute or so before a collection's list shows it.
 
