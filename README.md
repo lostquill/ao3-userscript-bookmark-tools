@@ -1,15 +1,17 @@
 # AO3 Bookmark Tools
 
-A userscript for [Archive of Our Own](https://archiveofourown.org) for readers who keep two collections of bookmarks, for example "WIP" for works in progress and "TBR" for completed works to read. It does two things:
+A userscript for [Archive of Our Own](https://archiveofourown.org) for readers who keep two collections of bookmarks, for example "WIP" for works in progress and "TBR" for completed works to read. It does three things:
 
 - **Add** a work to the right collection in one click, from the work's own page.
 - **Move** completed works from one collection to the other in one go, instead of editing their bookmarks one by one.
+- Switch several bookmarks to **private or public** at once.
 
 ## Features
 
 - A button on a work's own page bookmarks it straight into the right collection: completed works go to your target collection, works in progress to the other one
 - A button at the top of a collection's bookmarks moves every **completed work** to the target collection at once, and another one sends every work in progress back to the other collection
 - A button on each bookmark moves just that one: completed works to the target, works in progress back to the other collection
+- Select several bookmarks, or a whole list, and make them private or public in one go
 - A bookmark's other collections are never touched
 - Goes through every page of results
 - Only edits your own bookmarks
@@ -101,11 +103,21 @@ A button appears next to AO3's **Bookmark** button when the work is not where it
 - A work in progress gets no button when no optional collection is set.
 - The page reloads after a successful click, so that AO3's own bookmark form is up to date.
 
+## Private or public, several bookmarks at once
+
+On any list of bookmarks where some are yours, including the list of all your bookmarks:
+
+1. Click **Select bookmarks** at the top of the list. A **Select** box appears on each of your bookmarks, and a bar at the bottom of the screen.
+2. Tick the bookmarks you want. The bar can also select every bookmark of the page, or every page of the list, filters included.
+3. Click **Make private** or **Make public**. A dialog lists the bookmarks that will change. Nothing has been changed yet.
+
+Only the private/public setting changes: notes, tags and collections are kept. Bookmarks that are already as you want them are skipped. Click **Stop selecting** or **Cancel** to leave without changing anything.
+
 ## Good to know
 
 Keep the tab open until the summary appears. Details are in the browser console (F12).
 
-Expect at least 10 seconds per page of completed works, then 10 seconds per bookmark.
+Expect at least 10 seconds per page read, then 10 seconds per bookmark changed: a few hundred bookmarks take about an hour.
 
 After a change, AO3 can take a minute or so before a collection's list shows it.
 

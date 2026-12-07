@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.8
-// @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR"): move completed works in one go, from your lists or from a work's page
+// @version      1.9
+// @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR") from your lists or from a work's page, and make several bookmarks private or public at once
 // @author       LostQuill
 // @license      MIT
 // @homepageURL  https://github.com/lostquill/ao3-bookmark-tools
@@ -107,6 +107,12 @@
     .abt-box summary { cursor: pointer; }
     .abt-box p.submit.actions { display: block !important; float: none !important; width: auto !important; margin: 1em 0 0 !important; text-align: right !important; }
     .abt-box p.submit.actions a { margin-right: 0.5em; }
+    .abt-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; display: flex; flex-wrap: wrap;
+      gap: 0.5em 1em; align-items: center; padding: 0.6em 1.5em; border-top: 1px solid;
+      box-shadow: 0 -0.25em 1em rgba(0, 0, 0, 0.3); }
+    .abt-bar ul.actions { float: none !important; margin: 0 0 0 auto !important; }
+    .abt-pick label { white-space: nowrap; cursor: pointer; }
+    .abt-pick input { margin: 0 0.3em 0 0; vertical-align: middle; }
     @media (max-width: 42em) { .abt-row { grid-template-columns: 1fr; } }
   `;
 
@@ -122,10 +128,14 @@
   // Opens a dialog and resolves with what build() passes to close(), or null when the
   // dialog is dismissed (Escape, or a click outside). build(form, close) fills the form
   // and may return the element to focus.
-  function openDialog(title, build) {
+  function ensureStyle() {
     if (!document.getElementById('abt-style')) {
       document.head.append(h('style', { id: 'abt-style', textContent: STYLE }));
     }
+  }
+
+  function openDialog(title, build) {
+    ensureStyle();
     return new Promise(resolve => {
       const form = h('form', {}, h('h3', { className: 'heading', textContent: title }));
       const box = h('div', { className: 'abt-box' }, form);
@@ -279,49 +289,70 @@
 
   // --- Moving bookmarks -----------------------------------------------------
 
-  // Edits one bookmark: adds it to the collection config.add and, when config.remove
-  // is set, removes it from that one. Its other collections are never touched.
+  // Edits one bookmark through its own edit form, so that every field the script
+  // doesn't touch (notes, tags, token…) is sent back as it is.
+  //   change(data, form): changes the form's data and returns what it did (for the
+  //   console), or returns null when the bookmark is already as wanted.
   // Returns 'ok', 'planned' (dry run), 'skipped' or 'fail'.
-  async function moveOne(id, config, label) {
+  async function editBookmark(id, label, dryRun, change) {
     try {
       const doc = await request(`${BASE}/bookmarks/${id}/edit`);
       const input = doc.querySelector('[name="bookmark[collection_names]"]');
-      if (!input) { console.warn(label, '→ collections field not found'); return 'fail'; }
+      if (!input) { console.warn(label, '→ bookmark form not found'); return 'fail'; }
 
       const form = input.closest('form');
-      const current = input.value.split(',').map(s => s.trim()).filter(Boolean);
-
-      let updated = current.some(c => same(c, config.add)) ? [...current] : [...current, config.add];
-      if (config.remove) updated = updated.filter(c => !same(c, config.remove));
-
-      if (updated.join(',') === current.join(',')) {
-        console.log(label, '→ already up to date', current);
+      const data = new FormData(form);
+      const done = change(data, form);
+      if (!done) {
+        console.log(label, '→ already up to date');
         return 'skipped';
       }
-
-      if (config.dryRun) {
-        console.log(label, '→ (dry run)', current, '⇒', updated);
+      if (dryRun) {
+        console.log(label, '→ (dry run)', done);
         return 'planned';
       }
 
-      const data = new FormData(form); // keeps every existing field (notes, tags, token…)
-      data.set('bookmark[collection_names]', updated.join(', '));
       const after = await request(new URL(form.getAttribute('action'), BASE).href, {
         method: 'POST',
         body: data,
       });
-
       const error = after.querySelector('#error, .error');
       if (error) {
         console.error(label, '→ error:', error.textContent.trim());
         return 'fail';
       }
-      console.log(label, '→ OK', updated);
+      console.log(label, '→ OK', done);
       return 'ok';
     } catch (e) {
       console.error(label, '→', e.message);
       return 'fail';
     }
+  }
+
+  // Adds a bookmark to the collection config.add and, when config.remove is set,
+  // removes it from that one. Its other collections are never touched.
+  function moveOne(id, config, label) {
+    const NAMES = 'bookmark[collection_names]';
+    return editBookmark(id, label, config.dryRun, data => {
+      const current = (data.get(NAMES) || '').split(',').map(s => s.trim()).filter(Boolean);
+      let updated = current.some(c => same(c, config.add)) ? [...current] : [...current, config.add];
+      if (config.remove) updated = updated.filter(c => !same(c, config.remove));
+      if (updated.join(',') === current.join(',')) return null;
+      data.set(NAMES, updated.join(', '));
+      return updated;
+    });
+  }
+
+  // Makes a bookmark private or public. Nothing else is changed.
+  function setPrivacy(id, makePrivate, label) {
+    const PRIVATE = 'bookmark[private]';
+    return editBookmark(id, label, false, (data, form) => {
+      const box = form.querySelector(`input[type="checkbox"][name="${PRIVATE}"]`);
+      if (!box) throw new Error('private checkbox not found');
+      if (box.checked === makePrivate) return null;
+      data.set(PRIVATE, makePrivate ? '1' : '0'); // replaces both the hidden field and the checkbox
+      return makePrivate ? 'private' : 'public';
+    });
   }
 
   // First page to read: the list on screen, filters included
@@ -334,28 +365,38 @@
     // (unless the search box already says something about "complete")
     const QUERY = 'bookmark_search[bookmarkable_query]';
     const query = (start.searchParams.get(QUERY) || '').trim();
-    if (!/\bcomplete\s*:/i.test(query)) start.searchParams.set(QUERY, `${query} complete:${complete}`.trim());
+    if (complete !== null && !/\bcomplete\s*:/i.test(query)) start.searchParams.set(QUERY, `${query} complete:${complete}`.trim());
     return start.href;
   }
 
-  // Reads one page of results: YOUR bookmarks of completed works, or of works in
-  // progress (only bookmarks with an "Edit" link are yours), and the URL of the next
-  // page. Each bookmark comes as { id, title, url }, the last two being the work's.
+  // What a list says about one bookmark, or null when it isn't yours (only your own
+  // bookmarks have an "Edit" link): { id, title, url, private }. Title and URL are
+  // the work's; private is true, false, or null when the list doesn't say.
+  function blurbInfo(li) {
+    const edit = li.querySelector('a[href*="/bookmarks/"][href$="/edit"]');
+    const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
+    if (!m) return null;
+    const heading = li.querySelector('.header .heading a');
+    return {
+      id: m[1],
+      title: heading ? heading.textContent.trim() : `Bookmark ${m[1]}`,
+      url: heading ? new URL(heading.getAttribute('href'), BASE).href : '',
+      private: li.querySelector('p.status .private') ? true : (li.querySelector('p.status .public') ? false : null),
+    };
+  }
+
+  // Reads one page of results: YOUR bookmarks and the URL of the next page.
+  //   complete: true for completed works only, false for works in progress only,
+  //   null for every bookmark
   async function readPage(url, complete = true) {
     await pace();
     const doc = await request(url);
     const works = [];
     doc.querySelectorAll('li.bookmark').forEach(li => {
-      const edit = li.querySelector('a[href*="/bookmarks/"][href$="/edit"]');
-      const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
-      if (!m) return;
-      if (!li.querySelector(complete ? '.required-tags .complete-yes' : '.required-tags .complete-no')) return;
-      const heading = li.querySelector('.header .heading a');
-      works.push({
-        id: m[1],
-        title: heading ? heading.textContent.trim() : `Bookmark ${m[1]}`,
-        url: heading ? new URL(heading.getAttribute('href'), BASE).href : '',
-      });
+      const info = blurbInfo(li);
+      if (!info) return;
+      if (complete !== null && !li.querySelector(complete ? '.required-tags .complete-yes' : '.required-tags .complete-no')) return;
+      works.push(info);
     });
     const next = doc.querySelector('ol.pagination li.next a');
     return { works, next: next ? new URL(next.getAttribute('href'), BASE).href : null };
@@ -679,5 +720,163 @@
   if (workBookmark && workPlan()) {
     const text = () => { const plan = workPlan(); return plan ? `${plan.verb} to ${plan.label}` : 'Up to date'; };
     addButton(workNav, workBookmark.nextSibling, text, onWorkClick);
+  }
+
+  // --- Selecting bookmarks to make them private or public --------------------
+  // On any list of bookmarks. "Select bookmarks" shows a checkbox on each of your
+  // bookmarks and a bar at the bottom of the screen with the two actions.
+
+  const picked = new Map(); // bookmark id → { id, title, url, private }
+  let bar = null;           // the bar, while selecting
+
+  // Your bookmarks on this page, each with the list of its own action buttons
+  function ownBlurbs() {
+    return [...document.querySelectorAll('li.bookmark')].map(li => {
+      const info = blurbInfo(li);
+      const edit = li.querySelector('.own ul.actions a[href*="/bookmarks/"][href$="/edit"]');
+      return info && edit ? { info, actions: edit.closest('ul') } : null;
+    }).filter(Boolean);
+  }
+
+  // "294" in "1 - 20 of 294 Bookmarked Items", or '' when the page doesn't say
+  function listTotal() {
+    const heading = document.querySelector('#main h2.heading');
+    const m = heading && heading.textContent.match(/\bof\s+([\d,]+)/);
+    return m ? m[1] : '';
+  }
+
+  function refreshSelection() {
+    if (!bar) return;
+    bar.count.textContent = `${picked.size} selected`;
+    document.querySelectorAll('.abt-pick input').forEach(box => { box.checked = picked.has(box.value); });
+  }
+
+  function stopSelecting() {
+    if (!bar) return;
+    document.querySelectorAll('.abt-pick').forEach(el => el.remove());
+    bar.el.remove();
+    bar = null;
+    picked.clear();
+    document.body.style.paddingBottom = '';
+    refreshLabels();
+  }
+
+  function startSelecting() {
+    ensureStyle();
+    const blurbs = ownBlurbs();
+    blurbs.forEach(({ info, actions }) => {
+      const box = h('input', { type: 'checkbox', value: info.id });
+      box.addEventListener('change', () => {
+        if (box.checked) picked.set(info.id, info); else picked.delete(info.id);
+        refreshSelection();
+      });
+      actions.insertBefore(h('li', { className: 'abt-pick' }, h('label', {}, box, ' Select')), actions.firstChild);
+    });
+
+    const link = (text, onClick) => {
+      const a = h('a', { href: '#', textContent: text });
+      a.addEventListener('click', e => { e.preventDefault(); onClick(a); });
+      return a;
+    };
+    const count = h('strong');
+    const total = listTotal();
+    const el = h('div', { className: 'abt-bar' },
+      count,
+      link(`Select the ${blurbs.length} on this page`, () => {
+        blurbs.forEach(({ info }) => picked.set(info.id, info));
+        refreshSelection();
+      }),
+      // Only offered when the list has other pages
+      document.querySelector('ol.pagination') && link(`Select all ${total} in this list`.replace('  ', ' '), pickWholeList),
+      link('Clear', () => { picked.clear(); refreshSelection(); }),
+      h('ul', { className: 'actions' },
+        h('li', {}, link('Make private', () => applyPrivacy(true))),
+        h('li', {}, link('Make public', () => applyPrivacy(false))),
+        h('li', {}, link('Cancel', () => { if (!busy()) stopSelecting(); }))));
+    el.style.background = skinBackground();
+    (document.querySelector('#main') || document.body).append(el);
+    document.body.style.paddingBottom = '5em'; // the bar must not hide the bottom of the page
+    bar = { el, count };
+    refreshSelection();
+    refreshLabels();
+  }
+
+  // Every page of the list on screen, filters included
+  async function pickWholeList(a) {
+    if (busy()) return;
+    const text = a.textContent;
+    running = true;
+    try {
+      let url = listUrl(null);
+      for (let page = 1; url; page++) {
+        a.textContent = `Reading page ${page}…`;
+        const result = await readPage(url, null);
+        result.works.forEach(work => picked.set(work.id, work));
+        url = result.next;
+        refreshSelection();
+      }
+    } catch (e) {
+      console.error(e);
+      say('Error: ' + e.message);
+    } finally {
+      running = false;
+      a.textContent = text;
+    }
+  }
+
+  // Asks before changing anything. Resolves with true, or null when cancelled.
+  function privacyDialog(todo, skipped, word) {
+    const plural = todo.length === 1 ? '' : 's';
+    return openDialog(`Make ${todo.length} bookmark${plural} ${word}`, (form, close) => {
+      form.append(
+        h('p', {},
+          h('strong', { textContent: String(todo.length) }),
+          ` bookmark${plural} will become ${word}` + (skipped ? ` (${skipped} already ${skipped === 1 ? 'is' : 'are'}):` : ':')),
+        h('ol', { className: 'abt-list' }, ...todo.map(work =>
+          h('li', {}, work.url ? h('a', { href: work.url, target: '_blank', textContent: work.title }) : work.title))),
+        h('p', { className: 'abt-hint', textContent:
+          `Nothing else is changed. About ${Math.ceil(todo.length / 6)} minute(s): keep this tab open until the summary appears.` }),
+        dialogActions(`Make ${word}`, () => close(null)).row
+      );
+      form.addEventListener('submit', e => { e.preventDefault(); close(true); });
+    });
+  }
+
+  async function applyPrivacy(makePrivate) {
+    if (busy()) return;
+    const word = makePrivate ? 'private' : 'public';
+    const all = [...picked.values()];
+    if (!all.length) { say('Select at least one bookmark first.'); return; }
+    // The list says which bookmarks are already as wanted: those need no request
+    const todo = all.filter(work => work.private !== makePrivate);
+    if (!todo.length) { say(`Nothing to do: the ${all.length} selected bookmark(s) are already ${word}.`); return; }
+    if (!(await privacyDialog(todo, all.length - todo.length, word))) return;
+
+    running = true;
+    const count = { ok: 0, planned: 0, skipped: 0, fail: 0 };
+    try {
+      for (const [i, work] of todo.entries()) {
+        bar.count.textContent = `Making ${word} ${i + 1}/${todo.length}…`;
+        await pace();
+        const result = await setPrivacy(work.id, makePrivate, `[${i + 1}/${todo.length}] bookmark ${work.id}`);
+        if (result === 'ok' || result === 'skipped') work.private = makePrivate;
+        count[result]++;
+      }
+    } finally {
+      running = false;
+    }
+    stopSelecting();
+    const summary = `Done: ${count.ok} made ${word}, ${count.skipped + all.length - todo.length} already ${word}, ${count.fail} failed.`;
+    console.log(summary);
+    say(summary + '\n\nReload the page to see the new icons. Details in the console (F12).');
+  }
+
+  // After the script's other buttons, before AO3's own
+  const pageNav = document.querySelector('#main > ul.navigation.actions');
+  if (pageNav && ownBlurbs().length) {
+    const before = [...pageNav.children].find(li => !li.classList.contains('abm-button')) || null;
+    addButton(pageNav, before, () => (bar ? 'Stop selecting' : 'Select bookmarks'), () => {
+      if (!bar) startSelecting(); else if (!busy()) stopSelecting();
+    });
   }
 })();
