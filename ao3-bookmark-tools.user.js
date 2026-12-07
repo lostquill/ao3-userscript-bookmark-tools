@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.10
+// @version      1.11
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR") from your lists or from a work's page, and make several bookmarks private or public at once
 // @author       LostQuill
 // @license      MIT
@@ -46,9 +46,10 @@
   }
 
   // Every request of the script goes through here, so every one of them is paced
-  async function request(url, options = {}) {
+  // (paced = false: sent right away, for the second request of a single click)
+  async function request(url, options = {}, paced = true) {
     for (let refusals = 1; ; refusals++) {
-      await pace();
+      if (paced) await pace(); else lastRequest = Date.now();
       const res = await fetch(url, { credentials: 'include', ...options });
       if (res.status === 429) {
         delay = SLOW_DELAY_MS;
@@ -343,8 +344,9 @@
   // doesn't touch (notes, tags, token…) is sent back as it is.
   //   change(data, form): changes the form's data and returns what it did (for the
   //   console), or returns null when the bookmark is already as wanted.
+  //   quick: save without the usual pause (one bookmark, clicked by hand).
   // Returns 'ok', 'planned' (dry run), 'skipped' or 'fail'.
-  async function editBookmark(id, label, dryRun, change) {
+  async function editBookmark(id, label, dryRun, change, quick = false) {
     try {
       const doc = await request(`${BASE}/bookmarks/${id}/edit`);
       const input = doc.querySelector('[name="bookmark[collection_names]"]');
@@ -365,7 +367,7 @@
       const after = await request(new URL(form.getAttribute('action'), BASE).href, {
         method: 'POST',
         body: data,
-      });
+      }, !quick); // a single click saves right away; a run pauses before every request
       const error = after.querySelector('#error, .error');
       if (error) {
         console.error(label, '→ error:', error.textContent.trim());
@@ -391,7 +393,7 @@
       if (updated.join(',') === current.join(',')) return null;
       data.set(NAMES, updated.join(', '));
       return updated;
-    });
+    }, config.quick);
   }
 
   // Makes a bookmark private or public. Nothing else is changed.
@@ -701,7 +703,7 @@
       if (!halted) {
         a.textContent = plan.verb === 'Move' ? 'Moving…' : 'Adding…';
         try {
-          result = await moveOne(id, { add: plan.add, remove: plan.remove, dryRun: false }, `bookmark ${id}`);
+          result = await moveOne(id, { add: plan.add, remove: plan.remove, dryRun: false, quick: true }, `bookmark ${id}`);
         } catch (e) {
           halted = true;
           console.error(e);

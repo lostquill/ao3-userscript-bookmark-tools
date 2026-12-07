@@ -119,7 +119,7 @@ Only the private/public setting changes: notes, tags and collections are kept. B
 
 AO3 limits how many requests an account may send, and blocks for a while those who send too many. The script is built to stay far below that limit:
 
-- It sends one request at a time, never two together, and waits 6 seconds between them. Changing a bookmark takes two requests, so about 12 seconds.
+- It sends one request at a time, never two together, and waits 6 seconds between them. Changing a bookmark takes two requests, so about 12 seconds. Only a single bookmark you click by hand is saved right away; the pause comes before the next one.
 - A run changes **100 bookmarks at most** (about 20 minutes). You can type another maximum in the dialog, up to 300. For more, launch it again later.
 - It only reads as many pages of the list as that maximum needs, and it asks AO3 for the bookmarks to change only (completed works, public bookmarks…), so few pages are read.
 - A bookmark that is already as wanted, as far as the list shows, costs no request.
