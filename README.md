@@ -1,14 +1,16 @@
 # AO3 Bookmark Tools
 
-A userscript for [Archive of Our Own](https://archiveofourown.org) that sorts your bookmarks between two collections, for example a "WIP" collection for works in progress and a "TBR" collection for completed works you want to read. When works you follow are finished, it moves their bookmarks in one go instead of making you edit them one by one.
+A userscript for [Archive of Our Own](https://archiveofourown.org) for readers who keep two collections of bookmarks, for example "WIP" for works in progress and "TBR" for completed works to read. It does two things:
+
+- **Add** a work to the right collection in one click, from the work's own page.
+- **Move** completed works from one collection to the other in one go, instead of editing their bookmarks one by one.
 
 ## Features
 
-- Moves bookmarks of **completed works** to a target collection, such as "TBR"
-- Optionally removes them from another collection, such as "WIP". Their other collections are never touched
-- A button at the top of a collection's bookmarks moves every completed work at once
+- A button on a work's own page bookmarks it straight into the right collection: completed works go to your target collection, works in progress to the other one
+- A button at the top of a collection's bookmarks moves every **completed work** to the target collection at once
 - A button on each completed work moves just that one
-- A button on a work's own page bookmarks it straight into the right collection
+- A bookmark's other collections are never touched
 - Goes through every page of results
 - Only edits your own bookmarks
 - Keeps your bookmark notes and tags
