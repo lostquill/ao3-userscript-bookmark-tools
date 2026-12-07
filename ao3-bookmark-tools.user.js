@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.9
+// @version      1.10
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR") from your lists or from a work's page, and make several bookmarks private or public at once
 // @author       LostQuill
 // @license      MIT
@@ -19,34 +19,58 @@
   'use strict';
 
   const BASE = 'https://archiveofourown.org';
-  const DELAY_MS = 10000; // pause between requests (AO3 rate-limits, don't go much lower)
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const parser = new DOMParser();
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-  // Keeps at least DELAY_MS between two paced requests, whoever makes them
+  // --- Staying within AO3's limits ------------------------------------------
+  // AO3 limits how many requests an account may send, and blocks those who insist.
+  // The script stays far below: one request at a time, never two together, a pause
+  // between them, a maximum number of bookmarks per run, and it stops by itself as
+  // soon as AO3 shows any sign of refusing.
+  const DELAY_MS = 6000;       // between two requests; changing a bookmark takes two (read, save)
+  const SLOW_DELAY_MS = 15000; // once AO3 has answered "too many requests", until the page is reloaded
+  const MAX_PER_RUN = 100;     // bookmarks changed per run, unless you type another number…
+  const HARD_MAX = 300;        // …up to this one
+  const minutes = bookmarks => Math.max(1, Math.ceil(bookmarks * 2 * DELAY_MS / 60000));
+
+  // AO3 refuses to go on: whatever is running stops at once instead of insisting
+  class Blocked extends Error {}
+
+  let delay = DELAY_MS;
   let lastRequest = 0;
   async function pace() {
-    const wait = lastRequest + DELAY_MS - Date.now();
+    const wait = lastRequest + delay - Date.now();
     if (wait > 0) await sleep(wait);
     lastRequest = Date.now();
   }
 
+  // Every request of the script goes through here, so every one of them is paced
   async function request(url, options = {}) {
-    let wait = 60000;
-    for (;;) {
+    for (let refusals = 1; ; refusals++) {
+      await pace();
       const res = await fetch(url, { credentials: 'include', ...options });
       if (res.status === 429) {
+        delay = SLOW_DELAY_MS;
+        if (refusals >= 3) throw new Blocked('AO3 keeps answering "too many requests"');
         const retryAfter = parseInt(res.headers.get('Retry-After'), 10);
-        const pause = Number.isFinite(retryAfter) ? retryAfter * 1000 : wait;
-        console.warn(`Too many requests (429), waiting ${Math.round(pause / 1000)} s…`);
+        const pause = Number.isFinite(retryAfter) ? retryAfter * 1000 : refusals * 120000;
+        console.warn(`Too many requests (429): waiting ${Math.round(pause / 1000)} s, then going on more slowly…`);
         await sleep(pause);
-        wait = Math.min(wait * 2, 15 * 60000);
         continue;
       }
+      if (/\/users\/login/.test(res.url || '')) throw new Blocked('You are logged out of AO3');
+      if (res.status === 403 || res.status >= 500) throw new Blocked(`AO3 refused the request (error ${res.status})`);
       if (!res.ok) throw new Error(`HTTP ${res.status} on ${url}`);
       return parser.parseFromString(await res.text(), 'text/html');
     }
+  }
+
+  // What to tell the user when something went wrong
+  function explain(e) {
+    return e instanceof Blocked
+      ? `Stopped: ${e.message}. Nothing more was sent.\n\nWait before trying again: an hour is a safe bet.`
+      : 'Error: ' + e.message;
   }
 
   // --- Where we are ---------------------------------------------------------
@@ -225,41 +249,68 @@
     });
   }
 
+  // The "maximum for this run" field of a dialog, with the time the run will take.
+  //   found: how many bookmarks the list holds; exact: false when that is only an estimate
+  // Returns { rows, value() → number or null when invalid, shown() → bookmarks of this run }
+  function limitField(found, exact) {
+    const input = h('input', { type: 'text', id: 'abt-limit', value: String(MAX_PER_RUN) });
+    const estimate = h('p', { className: 'abt-hint' });
+    const value = () => {
+      const max = input.value.trim() ? Number(input.value) : MAX_PER_RUN;
+      return Number.isInteger(max) && max > 0 && max <= HARD_MAX ? max : null;
+    };
+    const shown = () => Math.min(found, value() || MAX_PER_RUN);
+    const refresh = () => {
+      estimate.textContent = `About ${minutes(shown())} minute(s) for this run: the script waits between requests so that AO3 is not overloaded.` +
+        (found > shown() ? ' The rest is for another run: launch it again later.' : '') +
+        (exact ? '' : ' Bookmarks that are already up to date are skipped.');
+    };
+    input.addEventListener('input', refresh);
+    refresh();
+    return {
+      rows: [h('label', { htmlFor: input.id, textContent: `Maximum for this run (${HARD_MAX} at most)` }), input, estimate],
+      value, shown, input,
+      problem: `The maximum must be a whole number between 1 and ${HARD_MAX}.`,
+    };
+  }
+
   // What to do with a whole list, asked once the list has been checked.
   //   first: the first page of results; plan: what the button offers (see listPlan)
   // Resolves with the configuration of the run, or null when cancelled.
   function bulkDialog(complete, first, plan) {
     const page = pageCollection();
     const kind = complete ? 'completed' : 'in-progress';
-    const count = first.works.length;
+    const exact = !first.next; // a single page: what is listed is all there is
+    const found = exact ? first.works.length : Math.max(first.total, first.works.length);
     return openDialog(`${complete ? 'Completed works' : 'Works in progress'} in ${page}`, (form, close) => {
       const dest = h('input', { type: 'text', id: 'abt-dest', value: plan.add || '' });
       const remove = h('input', { type: 'checkbox', checked: !!plan.remove });
-      const limit = h('input', { type: 'text', id: 'abt-limit' });
+      const limit = limitField(found, exact);
       const dryRun = h('input', { type: 'checkbox' });
       const error = h('p', { className: 'abt-error' });
       const actions = dialogActions('', () => close(null));
       const refresh = () => {
-        actions.submit.value = `${remove.checked ? 'Move' : 'Add'} ${count}${first.next ? '+' : ''} bookmark${count === 1 && !first.next ? '' : 's'}`;
+        const n = limit.shown();
+        actions.submit.value = `${remove.checked ? 'Move' : 'Add'} ${exact && n === found ? '' : 'up to '}${n} bookmark${n === 1 ? '' : 's'}`;
       };
       remove.addEventListener('change', refresh);
+      limit.input.addEventListener('input', refresh);
       refresh();
 
       form.append(
         h('p', {},
-          h('strong', { textContent: first.next ? `${count} or more` : String(count) }),
-          ` ${kind} bookmark${count === 1 && !first.next ? '' : 's'} of yours found` +
-          (first.next ? '. Only the first page is listed here; every page will be processed.' : ':')),
+          h('strong', { textContent: String(found) }),
+          ` ${kind} bookmark${found === 1 ? '' : 's'} found in this list` +
+          (exact ? ':' : '. Only the first page is listed here:')),
         h('ol', { className: 'abt-list' }, ...first.works.map(work =>
           h('li', {}, work.url ? h('a', { href: work.url, target: '_blank', textContent: work.title }) : work.title))),
         h('label', { htmlFor: dest.id, textContent: 'Add them to' }),
         dest,
         HINT(),
         h('label', {}, remove, ` Remove them from ${page} (this collection)`),
+        ...limit.rows,
         h('details', {},
           h('summary', { textContent: 'More options' }),
-          h('label', { htmlFor: limit.id, textContent: 'Maximum number of bookmarks (empty = all)' }),
-          limit,
           h('label', {}, dryRun, ' Dry run: change nothing, list in the console (F12) what would be done')),
         error,
         actions.row
@@ -270,18 +321,17 @@
         const name = dest.value.trim();
         const now = savedCollections();
         const other = now && (complete ? now.wip : now.target); // the saved collection for the other kind of works
-        const max = limit.value.trim() ? Number(limit.value) : Infinity;
         let problem = '';
         if (!name) problem = 'Type the name of a collection.';
         else if (same(name, page)) problem = `These bookmarks are already in ${page}.`;
         else if (other && same(name, other)) problem = `${other} is your collection for ${complete ? 'works in progress' : 'completed works'}.`;
-        else if (max !== Infinity && !(Number.isInteger(max) && max > 0)) problem = 'The maximum must be a positive whole number.';
+        else if (limit.value() === null) problem = limit.problem;
         if (problem) { error.textContent = problem; return; }
 
         // What is typed here becomes the saved collection for this kind of works
         GM_setValue(complete ? 'target' : 'source', name);
         refreshLabels();
-        close({ add: name, remove: remove.checked ? page : '', complete, limit: max, dryRun: dryRun.checked });
+        close({ add: name, remove: remove.checked ? page : '', complete, limit: limit.value(), dryRun: dryRun.checked });
       });
       return plan.add ? actions.submit : dest;
     });
@@ -324,6 +374,7 @@
       console.log(label, '→ OK', done);
       return 'ok';
     } catch (e) {
+      if (e instanceof Blocked) throw e; // AO3 refuses: the whole run must stop
       console.error(label, '→', e.message);
       return 'fail';
     }
@@ -355,23 +406,28 @@
     });
   }
 
-  // First page to read: the list on screen, filters included
-  function listUrl(complete = true) {
+  // First page to read: the list on screen, filters included, narrowed down to the
+  // bookmarks we want so that fewer pages have to be read.
+  //   complete: true (completed works only), false (works in progress only) or null
+  //   isPrivate: true (private bookmarks only), false (public only) or null
+  function listUrl({ complete = null, isPrivate = null } = {}) {
     const start = new URL(location.href);
     start.hash = '';
     start.searchParams.delete('page'); // always start from page 1 of the results
 
-    // Ask AO3 for the works we want only (completed, or in progress), so fewer pages have to be read
-    // (unless the search box already says something about "complete")
-    const QUERY = 'bookmark_search[bookmarkable_query]';
-    const query = (start.searchParams.get(QUERY) || '').trim();
-    if (complete !== null && !/\bcomplete\s*:/i.test(query)) start.searchParams.set(QUERY, `${query} complete:${complete}`.trim());
+    // Adds "field:value" to one of AO3's search boxes, unless it already mentions that field
+    const narrow = (box, field, value) => {
+      const query = (start.searchParams.get(box) || '').trim();
+      if (!new RegExp(`\\b${field}\\s*:`, 'i').test(query)) start.searchParams.set(box, `${query} ${field}:${value}`.trim());
+    };
+    if (complete !== null) narrow('bookmark_search[bookmarkable_query]', 'complete', complete);
+    if (isPrivate !== null) narrow('bookmark_search[bookmark_query]', 'private', isPrivate);
     return start.href;
   }
 
   // What a list says about one bookmark, or null when it isn't yours (only your own
-  // bookmarks have an "Edit" link): { id, title, url, private }. Title and URL are
-  // the work's; private is true, false, or null when the list doesn't say.
+  // bookmarks have an "Edit" link): { id, title, url, private, collections }. Title
+  // and URL are the work's; private is true, false, or null when the list doesn't say.
   function blurbInfo(li) {
     const edit = li.querySelector('a[href*="/bookmarks/"][href$="/edit"]');
     const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
@@ -382,14 +438,19 @@
       title: heading ? heading.textContent.trim() : `Bookmark ${m[1]}`,
       url: heading ? new URL(heading.getAttribute('href'), BASE).href : '',
       private: li.querySelector('p.status .private') ? true : (li.querySelector('p.status .public') ? false : null),
+      // ".own" is a <li> in a list of bookmarks, a <div> in a collection's recent bookmarks
+      collections: [...li.querySelectorAll('.own a[href*="/collections/"]')]
+        .map(link => link.getAttribute('href').match(/\/collections\/([^/?#]+)/))
+        .filter(Boolean)
+        .map(name => decodeURIComponent(name[1])),
     };
   }
 
-  // Reads one page of results: YOUR bookmarks and the URL of the next page.
+  // Reads one page of results: YOUR bookmarks, the URL of the next page, and how
+  // many bookmarks AO3 says the whole list holds.
   //   complete: true for completed works only, false for works in progress only,
   //   null for every bookmark
-  async function readPage(url, complete = true) {
-    await pace();
+  async function readPage(url, complete = null) {
     const doc = await request(url);
     const works = [];
     doc.querySelectorAll('li.bookmark').forEach(li => {
@@ -399,54 +460,85 @@
       works.push(info);
     });
     const next = doc.querySelector('ol.pagination li.next a');
-    return { works, next: next ? new URL(next.getAttribute('href'), BASE).href : null };
+    // "1 - 20 of 294 Bookmarked Items", or "15 Bookmarked Items" on a single page
+    const heading = doc.querySelector('#main h2.heading');
+    const text = heading ? heading.textContent.replace(/,/g, '') : '';
+    const total = text.match(/\bof\s+(\d+)/) || text.match(/(\d+)/);
+    return {
+      works,
+      next: next ? new URL(next.getAttribute('href'), BASE).href : null,
+      total: total ? Number(total[1]) : works.length,
+    };
   }
 
-  // config.complete: process completed works (the default) or works in progress
-  // firstPage: the first page of results, when it has already been read
-  async function run(config, onProgress = () => {}, firstPage = null) {
-    console.log('Configuration:', config);
-    const complete = config.complete !== false;
-    const kind = complete ? 'completed' : 'in-progress';
-
-    // 1. Collect the bookmarks to process, page after page
-    const ids = new Set(firstPage ? firstPage.works.map(work => work.id) : []);
-    let url = firstPage ? firstPage.next : listUrl(complete);
-    let page = firstPage ? 2 : 1;
-    while (url) {
-      console.log(`Reading page ${page}:`, url);
-      onProgress(`Reading page ${page}…`);
-      const result = await readPage(url, complete);
-      result.works.forEach(work => ids.add(work.id));
-      url = result.next;
-      page++;
+  // Goes through the list page after page, only as far as needed to find `limit`
+  // bookmarks that need a change. wanted(work) says whether one does, from what the
+  // list shows: the others cost no request.
+  // Returns { todo, skipped, more }; more: the list may hold others, for another run.
+  async function collect(first, complete, limit, wanted, onProgress) {
+    const todo = new Map();
+    let skipped = 0;
+    let page = first;
+    for (let n = 2; ; n++) {
+      for (const work of page.works) {
+        if (todo.has(work.id)) continue;
+        if (!wanted(work)) { skipped++; continue; }
+        if (todo.size >= limit) return { todo: [...todo.values()], skipped, more: true };
+        todo.set(work.id, work);
+      }
+      const more = !!page.next;
+      if (!more || todo.size >= limit || stopRequested) return { todo: [...todo.values()], skipped, more };
+      console.log(`Reading page ${n}:`, page.next);
+      onProgress(`Reading page ${n}…`);
+      page = await readPage(page.next, complete);
     }
+  }
 
-    const list = [...ids].slice(0, config.limit);
-    console.log(`${ids.size} ${kind} bookmark(s) of yours found, ${list.length} to process.`);
-    if (!list.length) {
-      say(`Nothing to do: no ${kind} bookmark of yours was found in this list.`);
-      return;
-    }
-
-    // 2. Edit each bookmark
+  // Changes the bookmarks one at a time with edit(work, label). Stops when asked to,
+  // or as soon as AO3 refuses a request.
+  async function processAll(todo, edit, onProgress) {
     const count = { ok: 0, planned: 0, skipped: 0, fail: 0 };
-    for (const [i, id] of list.entries()) {
-      onProgress(`${config.remove ? 'Moving' : 'Adding'} ${i + 1}/${list.length}…`);
-      await pace();
-      count[await moveOne(id, config, `[${i + 1}/${list.length}] bookmark ${id}`)]++;
+    const result = { count, stopped: '', blocked: false, left: todo.length };
+    for (const [i, work] of todo.entries()) {
+      if (stopRequested) { result.stopped = 'You stopped the run'; break; }
+      onProgress(i + 1, todo.length);
+      try {
+        count[await edit(work, `[${i + 1}/${todo.length}] bookmark ${work.id}`)]++;
+        result.left--;
+      } catch (e) {
+        if (!(e instanceof Blocked)) throw e;
+        result.stopped = e.message;
+        result.blocked = true;
+        break;
+      }
     }
+    return result;
+  }
 
-    const result = config.dryRun ? `Dry run done: ${count.planned} to change` : `Done: ${count.ok} changed`;
-    const summary = `${result}, ${count.skipped} already up to date, ${count.fail} failed. Details in the console (F12).`;
-    console.log(summary);
-    say(summary);
+  // The summary of a run.
+  //   done: 'changed', 'made private'…; already: bookmarks skipped without a request;
+  //   more: the list holds other bookmarks that this run did not reach
+  function report(done, result, already, more, dryRun) {
+    const { count, stopped, blocked, left } = result;
+    const parts = [
+      (dryRun ? `Dry run done: ${count.planned} to change` : `Done: ${count.ok} ${done}`) +
+      `, ${count.skipped + already} already up to date, ${count.fail} failed.`,
+    ];
+    if (stopped) {
+      parts.push(`${stopped}: ${left} bookmark(s) of this run were left as they were.` +
+        (blocked ? ' Wait before trying again: an hour is a safe bet.' : ''));
+    }
+    if (stopped || more) parts.push('To continue, launch it again: what is done stays done, and the script goes on with the rest.');
+    parts.push('Details in the console (F12).');
+    console.log(parts.join(' '));
+    return parts.join('\n\n');
   }
 
   // --- Starting a run -------------------------------------------------------
 
-  let running = false; // a whole-list run is in progress
-  let pending = 0;     // single moves queued or in progress
+  let running = false;       // a whole-list run is in progress
+  let stopRequested = false; // the user asked the run to stop
+  let pending = 0;           // single moves queued or in progress
   let queue = Promise.resolve();
 
   function busy() {
@@ -506,15 +598,23 @@
     labelled.push({ a, text });
   }
 
-  // Whole list: every completed work of the list, or every work in progress
+  // Whole list: every completed work of the list, or every work in progress.
+  // A second click on the button while it runs stops the run.
   async function onMoveAllClick(a, complete) {
+    if (a.dataset.state === 'running') {
+      stopRequested = true;
+      a.textContent = 'Stopping…';
+      return;
+    }
     if (busy()) return;
     running = true;
+    stopRequested = false;
     a.dataset.state = 'running';
+    const progress = text => { if (!stopRequested) a.textContent = `${text} (click to stop)`; };
     try {
       // Look first: no question is asked when there is nothing to move
       a.textContent = 'Checking…';
-      const first = await readPage(listUrl(complete), complete);
+      const first = await readPage(listUrl({ complete }), complete);
       if (!first.works.length && !first.next) {
         say(`No ${complete ? 'completed work' : 'work in progress'} of yours in this list: nothing to do.`);
         return;
@@ -529,10 +629,25 @@
       a.textContent = 'Waiting for you…';
       const config = await bulkDialog(complete, first, plan);
       if (!config) return;
-      await run(config, text => { a.textContent = text; }, first);
+      console.log('Configuration:', config);
+
+      // A bookmark that is already as wanted, as far as the list shows, costs no request
+      const has = (work, name) => work.collections.some(c => same(c, name));
+      const wanted = work => !has(work, config.add) || (!!config.remove && has(work, config.remove));
+      const { todo, skipped, more } = await collect(first, complete, config.limit, wanted, progress);
+      if (!todo.length) {
+        say(`Nothing to do: the ${skipped} bookmark(s) read are already up to date.`);
+        return;
+      }
+
+      const verb = config.remove ? 'Moving' : 'Adding';
+      const result = await processAll(todo,
+        (work, label) => moveOne(work.id, config, label),
+        (i, n) => progress(`${verb} ${i}/${n}…`));
+      say(report('changed', result, skipped, more, config.dryRun));
     } catch (e) {
       console.error(e);
-      say('Error: ' + e.message);
+      say(explain(e));
     } finally {
       running = false;
       delete a.dataset.state;
@@ -541,8 +656,8 @@
   }
 
   // What the button of one bookmark in a list would do right now, or null when there
-  // is nothing to do. Same rule as on a work's page: a completed work belongs in the
-  // target, a work in progress in the optional collection.
+  // is nothing to do. A completed work belongs in the target, a work in progress in
+  // the optional collection.
   //   complete: is the work completed?   has(name): is the bookmark in that collection?
   function listPlan(complete, has) {
     const now = savedCollections();
@@ -552,10 +667,12 @@
     const page = pageCollection();
     const dest = complete ? now.target : now.wip;
     const other = complete ? now.wip : now.target;
-    if (!dest || !page || same(page, dest) || has(dest)) return null;
+    if (!dest || (page && same(page, dest)) || has(dest)) return null;
 
-    // On the other collection's own page: a real move. Elsewhere the work is only added.
-    const moving = !!other && same(page, other);
+    // A real move when the work leaves the other collection: on that collection's own
+    // page, or, in a list that belongs to no collection, when the bookmark is in it.
+    // Everywhere else the work is only added.
+    const moving = !!other && (page ? same(page, other) : has(other));
     return {
       verb: moving ? 'Move' : 'Add',
       label: complete ? targetLabel() : wipLabel(),
@@ -563,6 +680,8 @@
       remove: moving ? other : '',
     };
   }
+
+  let halted = false; // AO3 refused a request: what is still queued is not sent
 
   async function onMoveOneClick(a, id, getPlan) {
     if (a.dataset.state) return; // already queued, moving or moved
@@ -578,9 +697,17 @@
     a.textContent = 'Queued…';
     pending++;
     queue = queue.then(async () => {
-      await pace();
-      a.textContent = plan.verb === 'Move' ? 'Moving…' : 'Adding…';
-      const result = await moveOne(id, { add: plan.add, remove: plan.remove, dryRun: false }, `bookmark ${id}`);
+      let result = 'fail';
+      if (!halted) {
+        a.textContent = plan.verb === 'Move' ? 'Moving…' : 'Adding…';
+        try {
+          result = await moveOne(id, { add: plan.add, remove: plan.remove, dryRun: false }, `bookmark ${id}`);
+        } catch (e) {
+          halted = true;
+          console.error(e);
+          say(explain(e));
+        }
+      }
       if (result === 'ok') {
         a.textContent = plan.verb === 'Move' ? 'Moved ✓' : 'Added ✓';
       } else if (result === 'skipped') {
@@ -590,15 +717,16 @@
         delete a.dataset.state;
       }
       pending--;
+      if (!pending) halted = false;
     });
   }
 
-  // Buttons only appear on a collection's pages: its bookmarks, and its home page
+  // Buttons for the whole list: on the bookmarks of a collection only
   const collection = pageCollection();
   if (collection) {
-    // 1. Buttons for the whole list of bookmarks, next to AO3's own page actions: one for
-    //    the completed works, one for the works in progress. Same rule as for one bookmark,
-    //    so none on the page of the collection the works already belong to.
+    // Next to AO3's own page actions: one for the completed works, one for the works
+    // in progress. Same rule as for one bookmark, so none on the page of the
+    // collection the works already belong to.
     const nav = onBookmarkList() && document.querySelector('#main > ul.navigation.actions');
     if (nav) {
       [false, true].forEach(complete => { // each is inserted first: completed ends up on the left
@@ -611,28 +739,26 @@
         addButton(nav, nav.firstChild, text, a => onMoveAllClick(a, complete));
       });
     }
+  }
 
-    // 2. One button per work that isn't where it belongs, in your own bookmark's actions
-    //    (".own" is a <li> in a list of bookmarks, a <div> in a collection's recent bookmarks)
+  // One button per work that isn't where it belongs, in your own bookmark's actions:
+  // on a collection's pages and on every list of bookmarks, yours included
+  if (collection || onBookmarkList()) {
     document.querySelectorAll('li.bookmark').forEach(li => {
       const status = li.querySelector('.required-tags .complete-yes, .required-tags .complete-no');
       if (!status) return;
       const complete = status.classList.contains('complete-yes');
       const edit = li.querySelector('.own ul.actions a[href*="/bookmarks/"][href$="/edit"]');
-      const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
-      if (!m) return;
-      const names = [...li.querySelectorAll('.own a[href*="/collections/"]')]
-        .map(link => link.getAttribute('href').match(/\/collections\/([^/?#]+)/))
-        .filter(Boolean)
-        .map(name => decodeURIComponent(name[1]));
-      const plan = () => listPlan(complete, name => names.some(n => same(n, name)));
+      const info = edit && blurbInfo(li);
+      if (!info) return;
+      const plan = () => listPlan(complete, name => info.collections.some(c => same(c, name)));
       if (!plan()) return;
       // Between "Delete" and "Add To Collection"; before "Edit" if AO3 ever drops that link
       const actions = edit.closest('ul');
       const addToCollection = actions.querySelector('a[href$="/collection_items/new"]');
       const before = (addToCollection || edit).closest('li');
       const text = () => { const now = plan(); return now ? `${now.verb} to ${now.label}` : 'Up to date'; };
-      addButton(actions, before, text, a => onMoveOneClick(a, m[1], plan));
+      addButton(actions, before, text, a => onMoveOneClick(a, info.id, plan));
     });
   }
 
@@ -698,7 +824,6 @@
       const creating = !plan.form.querySelector('[name="_method"]');
       if (creating) data.set('bookmark[private]', GM_getValue('private', false) ? '1' : '0');
 
-      await pace();
       const after = await request(new URL(plan.form.getAttribute('action'), BASE).href, { method: 'POST', body: data });
       const error = after.querySelector('#error, .error');
       if (error) throw new Error(error.textContent.trim().replace(/\s+/g, ' '));
@@ -711,7 +836,7 @@
       console.error(e);
       delete a.dataset.state;
       a.textContent = 'Failed, retry?';
-      say('Error: ' + e.message);
+      say(explain(e));
     }
   }
 
@@ -726,7 +851,8 @@
   // On any list of bookmarks. "Select bookmarks" shows a checkbox on each of your
   // bookmarks and a bar at the bottom of the screen with the two actions.
 
-  const picked = new Map(); // bookmark id → { id, title, url, private }
+  const picked = new Map(); // bookmark id → what the list says about it (see blurbInfo)
+  let wholeList = false;    // every bookmark of the list is selected, other pages included
   let bar = null;           // the bar, while selecting
 
   // Your bookmarks on this page, each with the list of its own action buttons
@@ -747,8 +873,8 @@
 
   function refreshSelection() {
     if (!bar) return;
-    bar.count.textContent = `${picked.size} selected`;
-    document.querySelectorAll('.abt-pick input').forEach(box => { box.checked = picked.has(box.value); });
+    bar.count.textContent = wholeList ? `All ${listTotal()} in this list selected`.replace('  ', ' ') : `${picked.size} selected`;
+    document.querySelectorAll('.abt-pick input').forEach(box => { box.checked = wholeList || picked.has(box.value); });
   }
 
   function stopSelecting() {
@@ -757,6 +883,7 @@
     bar.el.remove();
     bar = null;
     picked.clear();
+    wholeList = false;
     document.body.style.paddingBottom = '';
     refreshLabels();
   }
@@ -767,6 +894,10 @@
     blurbs.forEach(({ info, actions }) => {
       const box = h('input', { type: 'checkbox', value: info.id });
       box.addEventListener('change', () => {
+        if (wholeList) { // back to a selection by hand: the rest of this page stays ticked
+          wholeList = false;
+          blurbs.forEach(blurb => picked.set(blurb.info.id, blurb.info));
+        }
         if (box.checked) picked.set(info.id, info); else picked.delete(info.id);
         refreshSelection();
       });
@@ -778,21 +909,30 @@
       a.addEventListener('click', e => { e.preventDefault(); onClick(a); });
       return a;
     };
+    const pick = on => { // by hand, on this page
+      wholeList = false;
+      picked.clear();
+      if (on) blurbs.forEach(({ info }) => picked.set(info.id, info));
+      refreshSelection();
+    };
     const count = h('strong');
-    const total = listTotal();
     const el = h('div', { className: 'abt-bar' },
       count,
-      link(`Select the ${blurbs.length} on this page`, () => {
-        blurbs.forEach(({ info }) => picked.set(info.id, info));
+      link(`Select the ${blurbs.length} on this page`, () => pick(true)),
+      // Only offered when the list has other pages. Nothing is read yet: the pages
+      // are only gone through once the action is known, and only as far as needed.
+      document.querySelector('ol.pagination') && link(`Select all ${listTotal()} in this list`.replace('  ', ' '), () => {
+        picked.clear();
+        wholeList = true;
         refreshSelection();
       }),
-      // Only offered when the list has other pages
-      document.querySelector('ol.pagination') && link(`Select all ${total} in this list`.replace('  ', ' '), pickWholeList),
-      link('Clear', () => { picked.clear(); refreshSelection(); }),
+      link('Clear', () => pick(false)),
       h('ul', { className: 'actions' },
         h('li', {}, link('Make private', () => applyPrivacy(true))),
         h('li', {}, link('Make public', () => applyPrivacy(false))),
-        h('li', {}, link('Cancel', () => { if (!busy()) stopSelecting(); }))));
+        h('li', {}, link('Cancel', a => {
+          if (running) { stopRequested = true; a.textContent = 'Stopping…'; } else if (!busy()) stopSelecting();
+        }))));
     el.style.background = skinBackground();
     (document.querySelector('#main') || document.body).append(el);
     document.body.style.paddingBottom = '5em'; // the bar must not hide the bottom of the page
@@ -801,74 +941,86 @@
     refreshLabels();
   }
 
-  // Every page of the list on screen, filters included
-  async function pickWholeList(a) {
-    if (busy()) return;
-    const text = a.textContent;
-    running = true;
-    try {
-      let url = listUrl(null);
-      for (let page = 1; url; page++) {
-        a.textContent = `Reading page ${page}…`;
-        const result = await readPage(url, null);
-        result.works.forEach(work => picked.set(work.id, work));
-        url = result.next;
-        refreshSelection();
-      }
-    } catch (e) {
-      console.error(e);
-      say('Error: ' + e.message);
-    } finally {
-      running = false;
-      a.textContent = text;
-    }
-  }
-
-  // Asks before changing anything. Resolves with true, or null when cancelled.
-  function privacyDialog(todo, skipped, word) {
-    const plural = todo.length === 1 ? '' : 's';
-    return openDialog(`Make ${todo.length} bookmark${plural} ${word}`, (form, close) => {
+  // Asks before changing anything. Resolves with { limit }, or null when cancelled.
+  //   works: the bookmarks to list; found: how many will change in all;
+  //   exact: false when works is only the first page of a longer list
+  function privacyDialog(works, found, exact, already, word) {
+    const plural = n => (n === 1 ? '' : 's');
+    return openDialog(`Make bookmarks ${word}`, (form, close) => {
+      const limit = limitField(found, true);
+      const error = h('p', { className: 'abt-error' });
+      const actions = dialogActions('', () => close(null));
+      const refresh = () => {
+        const n = limit.shown();
+        actions.submit.value = `Make ${n === found ? '' : 'the first '}${n} ${word}`;
+      };
+      limit.input.addEventListener('input', refresh);
+      refresh();
       form.append(
         h('p', {},
-          h('strong', { textContent: String(todo.length) }),
-          ` bookmark${plural} will become ${word}` + (skipped ? ` (${skipped} already ${skipped === 1 ? 'is' : 'are'}):` : ':')),
-        h('ol', { className: 'abt-list' }, ...todo.map(work =>
+          h('strong', { textContent: String(found) }),
+          ` bookmark${plural(found)} will become ${word}` +
+          (already ? ` (${already} already ${already === 1 ? 'is' : 'are'})` : '') +
+          (exact ? ':' : '. Only the first page is listed here:')),
+        h('ol', { className: 'abt-list' }, ...works.map(work =>
           h('li', {}, work.url ? h('a', { href: work.url, target: '_blank', textContent: work.title }) : work.title))),
-        h('p', { className: 'abt-hint', textContent:
-          `Nothing else is changed. About ${Math.ceil(todo.length / 6)} minute(s): keep this tab open until the summary appears.` }),
-        dialogActions(`Make ${word}`, () => close(null)).row
+        h('p', { className: 'abt-hint', textContent: 'Nothing else is changed: notes, tags and collections are kept.' }),
+        ...limit.rows,
+        error,
+        actions.row
       );
-      form.addEventListener('submit', e => { e.preventDefault(); close(true); });
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (limit.value() === null) { error.textContent = limit.problem; return; }
+        close({ limit: limit.value() });
+      });
     });
   }
 
   async function applyPrivacy(makePrivate) {
     if (busy()) return;
     const word = makePrivate ? 'private' : 'public';
-    const all = [...picked.values()];
-    if (!all.length) { say('Select at least one bookmark first.'); return; }
-    // The list says which bookmarks are already as wanted: those need no request
-    const todo = all.filter(work => work.private !== makePrivate);
-    if (!todo.length) { say(`Nothing to do: the ${all.length} selected bookmark(s) are already ${word}.`); return; }
-    if (!(await privacyDialog(todo, all.length - todo.length, word))) return;
+    if (!wholeList && !picked.size) { say('Select at least one bookmark first.'); return; }
+    const wanted = work => work.private !== makePrivate; // the list says which are already as wanted
+    const progress = text => { if (bar && !stopRequested) bar.count.textContent = `${text} ("Cancel" stops)`; };
 
     running = true;
-    const count = { ok: 0, planned: 0, skipped: 0, fail: 0 };
+    stopRequested = false;
     try {
-      for (const [i, work] of todo.entries()) {
-        bar.count.textContent = `Making ${word} ${i + 1}/${todo.length}…`;
-        await pace();
-        const result = await setPrivacy(work.id, makePrivate, `[${i + 1}/${todo.length}] bookmark ${work.id}`);
-        if (result === 'ok' || result === 'skipped') work.private = makePrivate;
-        count[result]++;
+      let todo, more = false, already = 0;
+      if (wholeList) {
+        // Ask AO3 for the bookmarks to change only: no page of the others is read
+        bar.count.textContent = 'Checking…';
+        const first = await readPage(listUrl({ isPrivate: !makePrivate }));
+        const works = first.works.filter(wanted);
+        if (!works.length && !first.next) { say(`Nothing to do: every bookmark of yours in this list is already ${word}.`); return; }
+        const exact = !first.next;
+        const answer = await privacyDialog(works, exact ? works.length : Math.max(first.total, works.length), exact, 0, word);
+        if (!answer) return;
+        ({ todo, more } = await collect(first, null, answer.limit, wanted, progress));
+      } else {
+        const all = [...picked.values()];
+        const works = all.filter(wanted);
+        already = all.length - works.length;
+        if (!works.length) { say(`Nothing to do: the ${all.length} selected bookmark(s) are already ${word}.`); return; }
+        const answer = await privacyDialog(works, works.length, true, already, word);
+        if (!answer) return;
+        todo = works.slice(0, answer.limit);
+        more = works.length > todo.length;
       }
+
+      const result = await processAll(todo,
+        (work, label) => setPrivacy(work.id, makePrivate, label),
+        (i, n) => progress(`Making ${word} ${i}/${n}…`));
+      stopSelecting();
+      say(report(`made ${word}`, result, already, more, false) + '\n\nReload the page to see the new icons.');
+    } catch (e) {
+      console.error(e);
+      say(explain(e));
     } finally {
       running = false;
+      refreshSelection();
     }
-    stopSelecting();
-    const summary = `Done: ${count.ok} made ${word}, ${count.skipped + all.length - todo.length} already ${word}, ${count.fail} failed.`;
-    console.log(summary);
-    say(summary + '\n\nReload the page to see the new icons. Details in the console (F12).');
   }
 
   // After the script's other buttons, before AO3's own
