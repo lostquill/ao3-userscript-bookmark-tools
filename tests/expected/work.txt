@@ -1,0 +1,48 @@
+--- fresh install
+in progress []
+complete ["Add to TBR"]
+--- configured: TBR + WIP
+in progress, no bookmark ["Add to WIP"]
+in progress, unknown total ["Add to WIP"]
+in progress, in WIP []
+in progress, in TBR ["Move to WIP"]
+complete, no bookmark ["Add to TBR"]
+complete, in WIP ["Move to TBR"]
+complete, in TBR []
+complete, in other only ["Add to TBR"]
+no chapters info []
+--- configured: TBR only
+in progress []
+complete ["Add to TBR"]
+=== CLICK: create public, in progress
+FETCH POST /works/55/bookmarks {"method":null,"cols":"WIP","priv":["0"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["WIP"]
+button ["Added ✓"] reloads 1
+=== CLICK: create private, complete
+FETCH POST /works/55/bookmarks {"method":null,"cols":"TBR","priv":["1"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["TBR"]
+button ["Added ✓"]
+=== CLICK: existing, move WIP to TBR, keeps Favs
+FETCH POST /bookmarks/9 {"method":"put","cols":"Favs, TBR","priv":["0"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["Favs","TBR"]
+button ["Moved ✓"]
+=== CLICK: existing, move TBR to WIP
+FETCH POST /bookmarks/9 {"method":"put","cols":"WIP","priv":["0"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["WIP"]
+button ["Moved ✓"]
+=== CLICK: AO3 answers with an error
+FETCH POST /works/55/bookmarks {"method":null,"cols":"TBR","priv":["1"],"notes":"typed notes","tags":"t1","token":"tok"}
+{}
+button ["Failed, retry?"] reloaded false
+error dialog: AO3 Bookmark Tools | Error: Sorry, that collection is closed.
+=== CLICK: fresh install opens the settings dialog
+dialog Bookmark Tools settings
+FETCH POST /works/55/bookmarks {"method":null,"cols":"TBR","priv":["0"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["TBR"]
+button ["Added ✓"] store {"target":"TBR","source":"WIP","label":"TBR","wipLabel":"WIP","private":false}
+=== SETTINGS menu
+dialog Bookmark Tools settings | target TBR
+store {"target":"TBR","source":"WIP","label":"TBR","wipLabel":"WIP","private":true} reloaded true
+menus ["Bookmark Tools settings…"]
+native dialogs used 0
+=== END

@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><body>
+<div id="main">
+<ul class="work navigation actions"><li class="chapter entire"><a>Entire Work</a></li><li class="bookmark"><a class="bookmark_form_placement_open" href="#bookmark-form">Bookmark</a></li><li class="mark"><a>Mark for Later</a></li></ul>
+<dl class="stats"><dt class="chapters">Chapters:</dt><dd class="chapters" id="chap">6/35</dd></dl>
+<div id="bookmark-form"><form id="bf" action="/works/55/bookmarks" method="post"><input type="hidden" name="authenticity_token" value="tok"><textarea name="bookmark[bookmarker_notes]">typed notes</textarea><input name="bookmark[tag_string]" value="t1"><input id="cols" name="bookmark[collection_names]" value=""><input type="hidden" name="bookmark[private]" value="0"><input type="checkbox" name="bookmark[private]" value="1"><input type="hidden" name="bookmark[rec]" value="0"></form></div>
+</div>
+<script>
+const realTimeout = window.setTimeout.bind(window);
+const out = [];
+const log = (...a) => out.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '));
+console.log = console.warn = console.error = log;
+window.onerror = (m, s, l) => log('ONERROR', m, 'line', l);
+window.setTimeout = f => { Promise.resolve().then(f); };
+let answers = [];
+window.prompt = (q, d) => { const a = answers.shift(); log('PROMPT', q.split('\n')[0], '[' + d + ']'); return a === undefined ? d : a; };
+window.confirm = () => false;
+window.alert = m => log('ALERT', m);
+let store = {};
+window.GM_getValue = (k, d) => (k in store ? store[k] : d);
+window.GM_setValue = (k, v) => { store[k] = v; };
+const commands = {};
+window.GM_registerMenuCommand = (n, f) => { commands[n] = f; };
+let failNext = false;
+window.fetch = async (url, opt = {}) => {
+  const u = new URL(url);
+  const b = opt.body;
+  log('FETCH', opt.method || 'GET', u.pathname, b ? JSON.stringify({ method: b.get('_method'), cols: b.get('bookmark[collection_names]'), priv: b.getAll('bookmark[private]'), notes: b.get('bookmark[bookmarker_notes]'), tags: b.get('bookmark[tag_string]'), token: b.get('authenticity_token') }) : '');
+  const html = failNext ? '<div id="error" class="error">Sorry, that collection is closed.</div>' : '<p>ok</p>';
+  failNext = false;
+  return { status: 200, ok: true, headers: { get: () => null }, text: async () => html };
+};
+function runScript(location) {

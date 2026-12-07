@@ -1,0 +1,61 @@
+}
+(async () => {
+  const wait = () => new Promise(r => realTimeout(r, 150));
+  const btns = () => [...document.querySelectorAll('.abm-button a')].map(a => a.textContent);
+  const loc = (pathname, search = '') => ({ pathname, search, href: 'https://archiveofourown.org' + pathname + search, reload: () => {} });
+  const fresh = l => { document.querySelectorAll('.abm-button, .abt-overlay, .abt-bar, .abt-pick').forEach(e => e.remove()); runScript(l); return btns(); };
+  const box = () => { const all = document.querySelectorAll('.abt-box'); return all[all.length - 1]; };
+  const show = () => { const b = box(); return b ? b.innerText.replace(/\s*\n\s*/g, ' | ') + ' || submit=' + b.querySelector('input[type=submit]').value : 'NO DIALOG'; };
+  const submit = async () => { box().querySelector('input[type=submit]').click(); await wait(); };
+  const barText = () => { const b = document.querySelector('.abt-bar'); return b ? [...b.children].map(c => c.innerText.replace(/\s+/g, ' ')).join(' · ') : 'NO BAR'; };
+  const barLink = text => [...document.querySelectorAll('.abt-bar a')].find(a => a.textContent.startsWith(text));
+  const boxes = () => [...document.querySelectorAll('.abt-pick input')];
+  // The list says bookmark 1 is public and bookmark 7 is private
+  const blurbs = document.querySelectorAll('#main li.bookmark');
+  blurbs[0].insertAdjacentHTML('afterbegin', '<div class="header module"><h4 class="heading"><a href="/works/101">First work</a> by <a>x</a></h4></div><p class="status"><a><span class="public">Public</span></a></p>');
+  blurbs[2].insertAdjacentHTML('afterbegin', '<div class="header module"><h4 class="heading"><a href="/works/107">Seventh work</a></h4></div><p class="status"><a><span class="private">Private</span></a></p>');
+  priv[7] = 1;
+  document.querySelector('#main').insertAdjacentHTML('afterbegin', '<h2 class="heading">1 - 20 of 294 Bookmarked Items in X</h2>');
+  document.querySelector('#main').insertAdjacentHTML('beforeend', '<ol class="pagination"><li class="next"><a href="?page=2">Next</a></li></ol>');
+  try {
+    store.target = 'TBR'; store.source = 'WIP';
+    log('all my bookmarks', fresh(loc('/users/me/bookmarks')));
+    log('WIP list', fresh(loc('/collections/WIP/bookmarks')));
+    log('nav order', [...document.querySelector('#main > ul.navigation.actions').children].map(l => l.textContent));
+    const toggle = [...document.querySelectorAll('.abm-button a')].find(a => a.textContent === 'Select bookmarks');
+
+    log('=== START'); toggle.click(); await wait();
+    log('toggle', toggle.textContent, '| boxes', boxes().length, '| bar', barText());
+    log('first own actions', [...document.querySelector('.own ul.actions').children].map(l => l.textContent.trim()));
+    log('=== nothing selected'); barLink('Make private').click(); await wait(); log(show()); await submit();
+
+    log('=== pick two by hand: 1 (public) and 7 (private)'); boxes()[0].click(); boxes()[2].click(); log(barText().split(' · ')[0]);
+    barLink('Make private').click(); await wait(); log(show());
+    log('links', [...box().querySelectorAll('.abt-list a')].map(a => a.textContent + '=' + a.getAttribute('href')));
+    box().querySelector('p.actions a').click(); await wait(); log('cancelled, posts', posts.length, '| still selecting', !!document.querySelector('.abt-bar'));
+    const n = posts.length; barLink('Make private').click(); await wait(); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n), '| bar gone', !document.querySelector('.abt-bar'), '| boxes', boxes().length, '| toggle', toggle.textContent);
+
+    log('=== make public: page, then clear, then page'); toggle.click(); await wait();
+    barLink('Select the').click(); log(barText().split(' · ')[0], boxes().filter(b => b.checked).length);
+    barLink('Clear').click(); log(barText().split(' · ')[0], boxes().filter(b => b.checked).length);
+    boxes()[2].click(); const n2 = posts.length; barLink('Make public').click(); await wait(); log(show()); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n2));
+
+    log('=== whole list'); toggle.click(); await wait(); const n3 = posts.length;
+    barLink('Select all').click(); await wait(); log(barText().split(' · ')[0], '| checked on page', boxes().filter(b => b.checked).length);
+    barLink('Make private').click(); await wait(); log(show()); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n3).map(p => p.id + ':' + p.priv + ':' + p.names + ':' + p.notes));
+
+    log('=== already private: no request'); toggle.click(); await wait(); boxes()[2].click(); priv[7] = 1;
+    blurbs[2].querySelector('p.status span').className = 'private'; fresh(loc('/collections/WIP/bookmarks'));
+    const t2 = [...document.querySelectorAll('.abm-button a')].find(a => a.textContent === 'Select bookmarks'); t2.click(); await wait();
+    boxes()[2].click(); const n4 = posts.length; barLink('Make private').click(); await wait(); log(show()); await submit(); log('posts', posts.length - n4);
+    log('=== stop'); t2.click(); await wait(); log('bar gone', !document.querySelector('.abt-bar'), btns());
+    log('native dialogs used', out.filter(l => /^(ALERT|PROMPT|CONFIRM)/.test(l)).length);
+    log('=== END');
+  } catch (e) { log('TEST ERROR', e.stack || e.message); }
+  document.body.innerHTML = '<pre id="result"></pre>';
+  document.getElementById('result').textContent = out.join('\n');
+})();
+</script>

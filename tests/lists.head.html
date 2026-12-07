@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><body>
+<div id="main"><ul class="navigation actions"><li><a href="/external_works/new">Bookmark External Work</a></li></ul>
+<ol>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-yes iswip"></span></li></ul><ul><li class="own user short blurb"><ul class="meta commas" id="w1"><li><a href="/collections/WIP">W</a></li></ul><ul class="actions"><li><a href="/bookmarks/1/edit">Edit</a></li><li><a>Delete</a></li><li id="add_collection_link"><a href="/bookmarks/1/collection_items/new">Add To Collection</a></li><li class="share"><a>Share</a></li></ul></li></ul></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-no iswip"></span></li></ul><ul><li class="own user short blurb"><ul class="actions"><li><a href="/bookmarks/2/edit">Edit</a></li></ul></li></ul></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-yes iswip"></span></li></ul><ul><li class="own user short blurb"><ul class="actions"><li><a href="/bookmarks/7/edit">Edit</a></li></ul></li></ul></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-yes iswip"></span></li></ul><ul><li class="own user short blurb"><ul class="meta commas"><li><a href="/collections/WIP">W</a></li><li><a href="/collections/tbr">T</a></li></ul><ul class="actions"><li><a href="/bookmarks/8/edit">Edit</a></li></ul></li></ul></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-yes iswip"></span></li></ul><ul class="actions"><li><a href="/bookmarks/9/edit">Saved</a></li></ul></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-no iswip"></span></li></ul><div class="own user module group"><ul class="meta commas"><li><a href="/collections/TBR">T</a></li></ul><ul class="actions"><li><a href="/bookmarks/10/edit">Edit</a></li><li><a>Delete</a></li><li id="add_collection_link"><a href="/bookmarks/10/collection_items/new">Add To Collection</a></li></ul></div></li>
+<li class="bookmark"><ul class="required-tags"><li><span class="complete-yes iswip"></span></li></ul><div class="own user module group"><ul class="actions"><li><a href="/bookmarks/11/edit">Edit</a></li></ul></div></li>
+</ol></div>
+<script>
+const realTimeout = window.setTimeout.bind(window);
+const out = [];
+const log = (...a) => out.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '));
+console.log = console.warn = console.error = log;
+window.onerror = (m, s, l) => log('ONERROR', m, 'line', l);
+window.setTimeout = f => { Promise.resolve().then(f); };
+let answers = [], confirmAnswer = false;
+window.prompt = (q, d) => { const a = answers.shift(); log('PROMPT', q, '[' + d + ']'); return a === undefined ? d : a; };
+window.confirm = q => { log('CONFIRM', q.split('\n')[0]); return confirmAnswer; };
+window.alert = m => log('ALERT', m);
+const store = {};
+window.GM_getValue = (k, d) => (k in store ? store[k] : d);
+window.GM_setValue = (k, v) => { store[k] = v; };
+let command;
+window.GM_registerMenuCommand = (n, f) => { if (/Move completed/.test(n)) command = f; };
+const cols = { 1: 'WIP', 4: 'WIP, TBR', 5: 'Other', 6: 'wip, Other', 7: 'Other' };
+const priv = {}; const posts = []; let first429 = true, emptyList = false;
+const li = (id, complete, mine) => `<li class="bookmark"><div class="header module"><h4 class="heading"><a href="/works/${id}">Work ${id}</a> by <a href="/users/x">x</a></h4></div><ul class="required-tags"><li><span class="${complete ? 'complete-yes' : 'complete-no'} iswip"></span></li></ul>${mine ? `<a href="/bookmarks/${id}/edit">Edit</a>` : ''}</li>`;
+const resp = (html, status = 200) => ({ status, ok: status < 400, headers: { get: () => '0' }, text: async () => html });
+window.fetch = async (url, opt = {}) => {
+  log('FETCH', opt.method || 'GET', url);
+  if (window.failAfter !== undefined && --window.failAfter < 0) return resp('refused', window.failStatus);
+  const u = new URL(url);
+  if (opt.method === 'POST') {
+    const id = u.pathname.split('/')[2];
+    cols[id] = opt.body.get('bookmark[collection_names]');
+    priv[id] = opt.body.getAll('bookmark[private]').join('+'); posts.push({ id, names: cols[id], priv: priv[id], token: opt.body.get('authenticity_token'), notes: opt.body.get('bookmark[bookmarker_notes]') });
+    return resp('<p class="flash notice">ok</p>');
+  }
+  if (u.pathname === '/collections/WIP/bookmarks') {
+    if (emptyList) return resp("<ol></ol>");
+    if (u.searchParams.get('page') === '2') return resp(`<ol>${li(4, 1, 1)}${li(5, 1, 1)}${li(6, 1, 1)}</ol><ol class="pagination"><li class="next"><span class="disabled">Next</span></li></ol>`);
+    if (first429) { first429 = false; return resp('Retry later', 429); }
+    return resp(`<ol>${li(1, 1, 1)}${li(2, 0, 1)}${li(3, 1, 0)}</ol><ol class="pagination"><li class="next"><a href="/collections/WIP/bookmarks?page=2">Next</a></li></ol>`);
+  }
+  if (u.pathname === '/collections/TBR/bookmarks') return resp(`<ol>${li(10, 0, 1)}${li(1, 1, 1)}${li(12, 0, 1)}</ol>`);
+  const m = u.pathname.match(/^\/bookmarks\/(\d+)\/edit$/);
+  if (m) return resp(`<form action="/bookmarks/${m[1]}" method="post"><input type="hidden" name="_method" value="patch"><input type="hidden" name="authenticity_token" value="tok"><textarea name="bookmark[bookmarker_notes]">my notes</textarea><input name="bookmark[collection_names]" value="${cols[m[1]]}"><input type="hidden" name="bookmark[private]" value="0"><input type="checkbox" name="bookmark[private]" value="1" ${priv[m[1]] ? "checked" : ""}></form>`);
+  return resp('', 404);
+};
+function runScript(location) {

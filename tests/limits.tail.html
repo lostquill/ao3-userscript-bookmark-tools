@@ -1,0 +1,61 @@
+}
+(async () => {
+  const wait = () => new Promise(r => realTimeout(r, 150));
+  const btns = () => [...document.querySelectorAll('.abm-button a')].map(a => a.textContent);
+  const loc = (pathname, search = '') => ({ pathname, search, href: 'https://archiveofourown.org' + pathname + search, reload: () => {} });
+  const fresh = l => { document.querySelectorAll('.abm-button, .abt-overlay, .abt-bar, .abt-pick').forEach(e => e.remove()); runScript(l); return btns(); };
+  const box = () => { const all = document.querySelectorAll('.abt-box'); return all[all.length - 1]; };
+  const show = () => { const b = box(); return b ? b.innerText.replace(/\s*\n\s*/g, ' | ') + ' || submit=' + b.querySelector('input[type=submit]').value : 'NO DIALOG'; };
+  const submit = async () => { box().querySelector('input[type=submit]').click(); await wait(); };
+  const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); };
+  const barLink = text => [...document.querySelectorAll('.abt-bar a')].find(a => a.textContent.startsWith(text));
+  const fetches = () => out.filter(l => l.startsWith('FETCH')).length;
+  document.querySelector('#main').insertAdjacentHTML('afterbegin', '<h2 class="heading">1 - 20 of 294 Bookmarked Items in X</h2>');
+  document.querySelector('#main').insertAdjacentHTML('beforeend', '<ol class="pagination"><li class="next"><a href="?page=2">Next</a></li></ol>');
+  try {
+    store.target = 'TBR'; store.source = 'WIP'; first429 = false;
+    log('=== ALL MY BOOKMARKS: per-work buttons, no whole-list button'); log(fresh(loc('/users/me/bookmarks')));
+    log('=== a collection that is neither', fresh(loc('/collections/Favs/bookmarks')));
+
+    log('=== MAX 1: reads no further than needed'); fresh(loc('/collections/WIP/bookmarks'));
+    let bulk = document.querySelector('.abm-button a'); let f = fetches(), n = posts.length;
+    bulk.click(); await wait(); set('abt-limit', '1'); log('submit label', box().querySelector('input[type=submit]').value);
+    set('abt-limit', '301'); await submit(); log('over hard max ->', box().querySelector('.abt-error').textContent); set('abt-limit', '1');
+    await submit(); log('summary:', show()); await submit(); log('requests', fetches() - f, 'posts', posts.slice(n).map(p => p.id));
+
+    log('=== ALREADY UP TO DATE costs no request'); cols[1] = 'WIP'; cols[4] = 'WIP'; cols[5] = 'WIP'; cols[6] = 'WIP';
+    f = fetches(); n = posts.length; bulk.click(); await wait(); await submit(); log('summary:', show()); await submit();
+    log('requests', fetches() - f, 'posts', posts.slice(n).map(p => p.id));
+
+    log('=== AO3 answers 403 on the third request'); cols[1] = 'WIP'; cols[4] = 'WIP'; cols[5] = 'WIP'; cols[6] = 'WIP';
+    f = fetches(); n = posts.length; bulk.click(); await wait(); window.failStatus = 403; window.failAfter = 3; await submit();
+    log('summary:', show()); await submit(); log('requests', fetches() - f, 'posts', posts.slice(n).map(p => p.id)); delete window.failAfter;
+
+    log('=== AO3 keeps answering 429'); f = fetches(); window.failStatus = 429; window.failAfter = 0; bulk.click(); await wait();
+    log(show()); await submit(); log('requests', fetches() - f, 'button', bulk.textContent); delete window.failAfter;
+
+    log('=== STOP: second click on the button'); cols[1] = 'WIP'; cols[4] = 'WIP'; cols[5] = 'WIP'; cols[6] = 'WIP'; n = posts.length;
+    const realFetch = window.fetch; let clicked = false;
+    window.fetch = async (u, o = {}) => { const r = await realFetch(u, o); if (o.method === 'POST' && !clicked) { clicked = true; log('label while running:', bulk.textContent); bulk.click(); log('label after the click:', bulk.textContent); } return r; };
+    bulk.click(); await wait(); await submit(); log('summary:', show()); await submit(); window.fetch = realFetch;
+    log('posts', posts.slice(n).map(p => p.id), 'button', bulk.textContent);
+
+    log('=== PRIVACY, whole list: filtered, capped'); const toggle = [...document.querySelectorAll('.abm-button a')].find(a => a.textContent === 'Select bookmarks');
+    toggle.click(); await wait(); barLink('Select all').click(); f = fetches();
+    log('bar', document.querySelector('.abt-bar strong').textContent, '| requests so far', fetches() - f, '| boxes ticked', [...document.querySelectorAll('.abt-pick input')].filter(b => b.checked).length);
+    n = posts.length; barLink('Make private').click(); await wait(); log(show());
+    log('first request', out.filter(l => l.startsWith('FETCH')).pop());
+    set('abt-limit', '2'); log('submit label', box().querySelector('input[type=submit]').value); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n).map(p => p.id + ':' + p.priv), 'requests', fetches() - f);
+
+    log('=== PRIVACY: stop with Cancel'); toggle.click(); await wait(); barLink('Select all').click(); n = posts.length; clicked = false;
+    window.fetch = async (u, o = {}) => { const r = await realFetch(u, o); if (o.method === 'POST' && !clicked) { clicked = true; log('bar while running:', document.querySelector('.abt-bar strong').textContent); barLink('Cancel').click(); } return r; };
+    barLink('Make public').click(); await wait(); await submit(); log('summary:', show()); await submit(); window.fetch = realFetch;
+    log('posts', posts.slice(n).map(p => p.id + ':' + p.priv));
+    log('native dialogs used', out.filter(l => /^(ALERT|PROMPT|CONFIRM)/.test(l)).length);
+    log('=== END');
+  } catch (e) { log('TEST ERROR', e.stack || e.message); }
+  document.body.innerHTML = '<pre id="result"></pre>';
+  document.getElementById('result').textContent = out.join('\n');
+})();
+</script>

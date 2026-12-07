@@ -1,0 +1,99 @@
+fresh install, WIP list ["Add completed → TBR","Select bookmarks","Add to TBR","Add to TBR","Add to TBR","Add to TBR"]
+navbar Userscripts Bookmark Tools search | markup <li class="dropdown" id="scriptconfig"><a class="dropdown-toggle" href="/" data-toggle="dropdown" data-target="#">Userscripts</a><ul class="menu dropdown-menu"><li class="abt-menu"><a href="#">Bookmark Tools</a></li></ul></li>
+=== ONE, first use: settings dialog
+Bookmark Tools settings | Completed works go to | Collection | Button name | Works in progress go to (optional) | Collection | Button name | Use a collection's short name: the part after /collections/ in its URL. | Bookmarks created from a work's page | Private | Cancel || submit=Save
+empty target -> The collection for completed works is required.
+same -> The two collections must be different.
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+bookmark 1 → OK ["TBR"]
+dialog left false store {"target":"TBR","source":"WIP","label":"To read","wipLabel":"WIP","private":true} buttons ["Move completed → To read","Select bookmarks","Moved ✓","Move to To read","Up to date","Move to To read"] posts [{"id":"1","names":"TBR","priv":"0","token":"tok","notes":"my notes"}]
+=== SETTINGS from Userscripts menu
+Bookmark Tools settings | Completed works go to | Collection | Button name | Works in progress go to (optional) | Collection | Button name | Use a collection's short name: the part after /collections/ in its URL. | Bookmarks created from a work's page | Private | Cancel || submit=Save
+after Escape, dialog left false reloaded 0
+after Save, reloaded 1
+second script reuses the menu
+menus 1 entries 2
+=== BULK on WIP: dialog
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Too many requests (429): waiting 0 s, then going on more slowly…
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+button Waiting for you…
+Completed works in WIP | 1 completed bookmark found in this list. Only the first page is listed here: | Work 1 | Add them to | Use a collection's short name: the part after /collections/ in its URL. | Remove them from WIP (this collection) | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. Bookmarks that are already up to date are skipped. | More options | Cancel || submit=Move up to 1 bookmark
+links ["Work 1=https://archiveofourown.org/works/1"]
+unchecked -> Add up to 1 bookmark
+bad max -> The maximum must be a whole number between 1 and 300.
+dest = page -> These bookmarks are already in WIP.
+cancelled: dialog left false button Move completed → To read posts 1
+=== BULK on WIP: dry run, max 2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":2,"dryRun":true}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+[1/2] bookmark 1 → already up to date
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+[2/2] bookmark 4 → (dry run) ["TBR"]
+Dry run done: 1 to change, 1 already up to date, 0 failed. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Dry run done: 1 to change, 1 already up to date, 0 failed. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). || submit=OK
+posts 1
+=== BULK on WIP: real
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":100,"dryRun":false}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+[1/4] bookmark 1 → already up to date
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+FETCH POST https://archiveofourown.org/bookmarks/4
+[2/4] bookmark 4 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/5/edit
+FETCH POST https://archiveofourown.org/bookmarks/5
+[3/4] bookmark 5 → OK ["Other","TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/6/edit
+FETCH POST https://archiveofourown.org/bookmarks/6
+[4/4] bookmark 6 → OK ["Other","TBR"]
+Done: 3 changed, 1 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 3 changed, 1 already up to date, 0 failed. | Details in the console (F12). || submit=OK
+posts [{"id":"4","names":"TBR","priv":"0","token":"tok","notes":"my notes"},{"id":"5","names":"Other, TBR","priv":"0","token":"tok","notes":"my notes"},{"id":"6","names":"Other, TBR","priv":"0","token":"tok","notes":"my notes"}] cols {"1":"TBR","4":"TBR","5":"Other, TBR","6":"Other, TBR","7":"Other"} button Move completed → To read
+=== BULK, empty list
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+AO3 Bookmark Tools | No completed work of yours in this list: nothing to do. || submit=OK
+=== BULK reverse on TBR list
+["Move in progress → WIP","Select bookmarks","Move to WIP","Move to WIP"]
+FETCH GET https://archiveofourown.org/collections/TBR/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Afalse
+Works in progress in TBR | 2 in-progress bookmarks found in this list: | Work 10 | Work 12 | Add them to | Use a collection's short name: the part after /collections/ in its URL. | Remove them from TBR (this collection) | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. | More options | Cancel || submit=Move 2 bookmarks
+Configuration: {"add":"WIP","remove":"TBR","complete":false,"limit":100,"dryRun":false}
+FETCH GET https://archiveofourown.org/bookmarks/10/edit
+FETCH POST https://archiveofourown.org/bookmarks/10
+[1/2] bookmark 10 → OK ["Other","WIP"]
+FETCH GET https://archiveofourown.org/bookmarks/12/edit
+FETCH POST https://archiveofourown.org/bookmarks/12
+[2/2] bookmark 12 → OK ["WIP"]
+Done: 2 changed, 0 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 2 changed, 0 already up to date, 0 failed. | Details in the console (F12). || submit=OK
+posts [{"id":"10","names":"Other, WIP","priv":"0","token":"tok","notes":"my notes"},{"id":"12","names":"WIP","priv":"0","token":"tok","notes":"my notes"}]
+=== BULK on another collection, add then tick remove
+["Add completed → To read","Add in progress → WIP","Select bookmarks","Add to To read","Add to WIP","Add to To read","Add to WIP","Add to To read"]
+=== BULK, fresh install: destination typed in the dialog
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Completed works in WIP | 1 completed bookmark found in this list. Only the first page is listed here: | Work 1 | Add them to | Use a collection's short name: the part after /collections/ in its URL. | Remove them from WIP (this collection) | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. Bookmarks that are already up to date are skipped. | More options | Cancel || submit=Add up to 1 bookmark
+empty -> Type the name of a collection.
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":100,"dryRun":false}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+[1/4] bookmark 1 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+FETCH POST https://archiveofourown.org/bookmarks/4
+[2/4] bookmark 4 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/5/edit
+[3/4] bookmark 5 → already up to date
+FETCH GET https://archiveofourown.org/bookmarks/6/edit
+[4/4] bookmark 6 → already up to date
+Done: 2 changed, 2 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 2 changed, 2 already up to date, 0 failed. | Details in the console (F12). || submit=OK
+posts [{"id":"1","names":"TBR","priv":"0+1","token":"tok","notes":"my notes"},{"id":"4","names":"TBR","priv":"0+1","token":"tok","notes":"my notes"}] store {"target":"TBR"} buttons ["Add completed → TBR","Select bookmarks","Add to TBR","Add to TBR","Up to date","Add to TBR"]
+native dialogs used 0
+=== END

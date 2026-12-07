@@ -1,0 +1,68 @@
+}
+(async () => {
+  const wait = () => new Promise(r => realTimeout(r, 150));
+  const btns = () => [...document.querySelectorAll('.abm-button a')].map(a => a.textContent);
+  let reloaded = 0;
+  const loc = (pathname, search = '') => ({ pathname, search, href: 'https://archiveofourown.org' + pathname + search, reload: () => { reloaded++; } });
+  const fresh = l => { document.querySelectorAll('.abm-button, .abt-overlay, #scriptconfig').forEach(e => e.remove()); runScript(l); return btns(); };
+  const box = () => { const all = document.querySelectorAll('.abt-box'); return all[all.length - 1]; };
+  const show = () => { const b = box(); return b ? b.innerText.replace(/\s*\n\s*/g, ' | ') + ' || submit=' + b.querySelector('input[type=submit]').value : 'NO DIALOG'; };
+  const submit = async () => { box().querySelector('input[type=submit]').click(); await wait(); };
+  const cancel = async () => { box().querySelector('p.actions a').click(); await wait(); };
+  const set = (id, v) => { document.getElementById(id).value = v; };
+  const checks = () => [...box().querySelectorAll('input[type=checkbox]')];
+  const header = document.createElement('div'); header.id = 'header';
+  header.innerHTML = '<ul class="primary navigation actions"><li class="search">search</li></ul>';
+  document.body.prepend(header);
+  try {
+    log('fresh install, WIP list', fresh(loc('/collections/WIP/bookmarks')));
+    log('navbar', header.innerText.replace(/\s+/g, ' '), '| markup', header.querySelector('#scriptconfig').outerHTML);
+    const [all, one1] = [...document.querySelectorAll('.abm-button a')].filter(a => !/Select/.test(a.textContent));
+
+    log('=== ONE, first use: settings dialog'); one1.click(); await wait(); log(show());
+    await submit(); log('empty target ->', box().querySelector('.abt-error').textContent);
+    set('abt-target', 'TBR'); set('abt-wip', 'tbr'); await submit(); log('same ->', box().querySelector('.abt-error').textContent);
+    set('abt-wip', 'WIP'); set('abt-label', 'To read'); checks()[0].click(); await submit();
+    log('dialog left', !!box(), 'store', store, 'buttons', btns(), 'posts', posts);
+
+    log('=== SETTINGS from Userscripts menu'); header.querySelector('#scriptconfig .abt-menu a').click(); await wait(); log(show());
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(); log('after Escape, dialog left', !!box(), 'reloaded', reloaded);
+    header.querySelector('#scriptconfig .abt-menu a').click(); await wait(); await submit(); log('after Save, reloaded', reloaded);
+    log('second script reuses the menu'); runScript(loc('/works/1')); log('menus', document.querySelectorAll('#scriptconfig').length, 'entries', document.querySelectorAll('#scriptconfig li').length);
+    fresh(loc('/collections/WIP/bookmarks'));
+    const bulk = document.querySelector('.abm-button a');
+
+    log('=== BULK on WIP: dialog'); bulk.click(); await wait(); log('button', bulk.textContent); log(show());
+    log('links', [...box().querySelectorAll('.abt-list a')].map(a => a.textContent + '=' + a.getAttribute('href')));
+    checks()[0].click(); log('unchecked ->', box().querySelector('input[type=submit]').value); checks()[0].click();
+    set('abt-limit', 'abc'); await submit(); log('bad max ->', box().querySelector('.abt-error').textContent);
+    set('abt-limit', ''); set('abt-dest', 'WIP'); await submit(); log('dest = page ->', box().querySelector('.abt-error').textContent);
+    await cancel(); log('cancelled: dialog left', !!box(), 'button', bulk.textContent, 'posts', posts.length);
+
+    log('=== BULK on WIP: dry run, max 2'); bulk.click(); await wait(); set('abt-limit', '2'); checks()[1].click(); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.length);
+
+    log('=== BULK on WIP: real'); const n = posts.length; bulk.click(); await wait(); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n), 'cols', cols, 'button', bulk.textContent);
+
+    log('=== BULK, empty list'); emptyList = true; bulk.click(); await wait(); log(show()); await submit(); emptyList = false;
+
+    log('=== BULK reverse on TBR list'); cols[10] = 'TBR, Other'; cols[12] = 'TBR'; log(fresh(loc('/collections/TBR/bookmarks')));
+    const n2 = posts.length; document.querySelector('.abm-button a').click(); await wait(); log(show()); await submit();
+    log('summary:', show()); await submit(); log('posts', posts.slice(n2));
+
+    log('=== BULK on another collection, add then tick remove'); log(fresh(loc('/collections/Favs/bookmarks')));
+
+    log('=== BULK, fresh install: destination typed in the dialog'); for (const k in store) delete store[k];
+    fresh(loc('/collections/WIP/bookmarks')); cols[1] = 'WIP'; cols[4] = 'WIP';
+    const n3 = posts.length; document.querySelector('.abm-button a').click(); await wait(); log(show());
+    await submit(); log('empty ->', box().querySelector('.abt-error').textContent);
+    set('abt-dest', 'TBR'); checks()[0].click(); await submit(); log('summary:', show()); await submit();
+    log('posts', posts.slice(n3), 'store', store, 'buttons', btns());
+    log('native dialogs used', out.filter(l => /^(ALERT|PROMPT|CONFIRM)/.test(l)).length);
+    log('=== END');
+  } catch (e) { log('TEST ERROR', e.stack || e.message); }
+  document.body.innerHTML = '<pre id="result"></pre>';
+  document.getElementById('result').textContent = out.join('\n');
+})();
+</script>

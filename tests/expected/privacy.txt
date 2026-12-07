@@ -1,0 +1,61 @@
+all my bookmarks ["Select bookmarks","Move to TBR","Add to WIP","Add to TBR","Move to WIP","Add to TBR"]
+WIP list ["Move completed → TBR","Select bookmarks","Move to TBR","Move to TBR","Move to TBR"]
+nav order ["Move completed → TBR","Select bookmarks","Bookmark External Work"]
+=== START
+toggle Stop selecting | boxes 6 | bar 0 selected · Select the 6 on this page · Select all 294 in this list · Clear · Make private Make public Cancel
+first own actions ["Select","Edit","Delete","Move to TBR","Add To Collection","Share"]
+=== nothing selected
+AO3 Bookmark Tools | Select at least one bookmark first. || submit=OK
+=== pick two by hand: 1 (public) and 7 (private)
+2 selected
+Make bookmarks private | 1 bookmark will become private (1 already is): | First work | Nothing else is changed: notes, tags and collections are kept. | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. | Cancel || submit=Make 1 private
+links ["First work=https://archiveofourown.org/works/101"]
+cancelled, posts 0 | still selecting true
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+[1/1] bookmark 1 → OK private
+Done: 1 made private, 1 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 made private, 1 already up to date, 0 failed. | Details in the console (F12). | Reload the page to see the new icons. || submit=OK
+posts [{"id":"1","names":"WIP","priv":"1","token":"tok","notes":"my notes"}] | bar gone true | boxes 0 | toggle Select bookmarks
+=== make public: page, then clear, then page
+6 selected 6
+0 selected 0
+Make bookmarks public | 1 bookmark will become public: | Seventh work | Nothing else is changed: notes, tags and collections are kept. | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. | Cancel || submit=Make 1 public
+FETCH GET https://archiveofourown.org/bookmarks/7/edit
+FETCH POST https://archiveofourown.org/bookmarks/7
+[1/1] bookmark 7 → OK public
+Done: 1 made public, 0 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 made public, 0 already up to date, 0 failed. | Details in the console (F12). | Reload the page to see the new icons. || submit=OK
+posts [{"id":"7","names":"Other","priv":"0","token":"tok","notes":"my notes"}]
+=== whole list
+All 294 in this list selected | checked on page 6
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmark_query%5D=private%3Afalse
+Too many requests (429): waiting 0 s, then going on more slowly…
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmark_query%5D=private%3Afalse
+Make bookmarks private | 2 bookmarks will become private. Only the first page is listed here: | Work 1 | Work 2 | Nothing else is changed: notes, tags and collections are kept. | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. | Cancel || submit=Make 2 private
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+[1/5] bookmark 1 → already up to date
+FETCH GET https://archiveofourown.org/bookmarks/2/edit
+FETCH POST https://archiveofourown.org/bookmarks/2
+[2/5] bookmark 2 → OK private
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+FETCH POST https://archiveofourown.org/bookmarks/4
+[3/5] bookmark 4 → OK private
+FETCH GET https://archiveofourown.org/bookmarks/5/edit
+FETCH POST https://archiveofourown.org/bookmarks/5
+[4/5] bookmark 5 → OK private
+FETCH GET https://archiveofourown.org/bookmarks/6/edit
+FETCH POST https://archiveofourown.org/bookmarks/6
+[5/5] bookmark 6 → OK private
+Done: 4 made private, 1 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 4 made private, 1 already up to date, 0 failed. | Details in the console (F12). | Reload the page to see the new icons. || submit=OK
+posts ["2:1:undefined:my notes","4:1:WIP, TBR:my notes","5:1:Other:my notes","6:1:wip, Other:my notes"]
+=== already private: no request
+AO3 Bookmark Tools | Nothing to do: the 1 selected bookmark(s) are already private. || submit=OK
+posts 0
+=== stop
+bar gone true ["Move completed → TBR","Select bookmarks","Move to TBR","Move to TBR","Move to TBR"]
+native dialogs used 0
+=== END

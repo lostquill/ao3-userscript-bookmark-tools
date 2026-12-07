@@ -136,6 +136,10 @@ After a change, AO3 can take a minute or so before a collection's list shows it.
 
 Unofficial tool, not affiliated with AO3 or the Organization for Transformative Works. It relies on AO3's page layout and may stop working if the site changes. Try a dry run first.
 
+## Tests
+
+Simulated tests live in [`tests/`](tests/README.md). They run in a headless browser and never contact AO3.
+
 ## License
 
 [MIT](LICENSE)

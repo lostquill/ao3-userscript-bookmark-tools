@@ -1,0 +1,59 @@
+}
+(async () => {
+  const wait = () => new Promise(r => realTimeout(r, 120));
+  const btn = () => [...document.querySelectorAll('.abm-button a')].map(a => a.textContent);
+  const form = document.getElementById('bf'), cols = document.getElementById('cols'), chap = document.getElementById('chap');
+  let reloads = 0;
+  const loc = { pathname: '/works/55/chapters/1', search: '', href: 'https://archiveofourown.org/works/55/chapters/1', reload: () => { reloads++; } };
+  const setup = (chapters, collections, existing) => {
+    document.querySelectorAll('.abm-button').forEach(e => e.remove());
+    chap.textContent = chapters; cols.value = collections;
+    const m = form.querySelector('[name=_method]'); if (m) m.remove();
+    if (existing) { form.setAttribute('action', '/bookmarks/9'); form.insertAdjacentHTML('afterbegin', '<input type="hidden" name="_method" value="put">'); }
+    else form.setAttribute('action', '/works/55/bookmarks');
+    runScript(loc); return btn();
+  };
+  try {
+    log('--- fresh install'); store = {};
+    log('in progress', setup('6/35', '', false)); log('complete', setup('35/35', '', false));
+    log('--- configured: TBR + WIP'); store = { target: 'TBR', source: 'WIP', label: 'TBR' };
+    log('in progress, no bookmark', setup('6/35', '', false));
+    log('in progress, unknown total', setup('6/?', '', false));
+    log('in progress, in WIP', setup('6/35', 'WIP', true));
+    log('in progress, in TBR', setup('6/35', 'Favs, tbr', true));
+    log('complete, no bookmark', setup('1/1', '', false));
+    log('complete, in WIP', setup('35/35', 'WIP, Favs', true));
+    log('complete, in TBR', setup('35/35', 'TBR', true));
+    log('complete, in other only', setup('35/35', 'Favs', true));
+    log('no chapters info', setup('', '', false));
+    log('--- configured: TBR only'); store = { target: 'TBR', source: '', label: 'TBR' };
+    log('in progress', setup('6/35', '', false)); log('complete', setup('2/2', '', false));
+
+    log('=== CLICK: create public, in progress'); store = { target: 'TBR', source: 'WIP' }; setup('6/35', '', false);
+    document.querySelector('.abm-button a').click(); await wait(); log('button', btn(), 'reloads', reloads);
+    log('=== CLICK: create private, complete'); store.private = true; setup('3/3', '', false);
+    document.querySelector('.abm-button a').click(); await wait(); log('button', btn());
+    log('=== CLICK: existing, move WIP to TBR, keeps Favs'); setup('35/35', 'WIP, Favs', true);
+    document.querySelector('.abm-button a').click(); await wait(); log('button', btn());
+    log('=== CLICK: existing, move TBR to WIP'); setup('6/35', 'TBR', true);
+    document.querySelector('.abm-button a').click(); await wait(); log('button', btn());
+    log('=== CLICK: AO3 answers with an error'); failNext = true; const before = reloads; setup('3/3', '', false);
+    document.querySelector('.abm-button a').click(); await wait(); log('button', btn(), 'reloaded', reloads > before);
+    const dialog = () => [...document.querySelectorAll('.abt-box')].pop();
+    const save = async () => { dialog().querySelector('input[type=submit]').click(); await wait(); };
+    log('error dialog:', dialog().innerText.replace(/\s*\n\s*/g, ' | ')); await save(); // its OK button
+    log('=== CLICK: fresh install opens the settings dialog'); store = {}; setup('3/3', '', false);
+    document.querySelector('.abm-button a').click(); await wait(); log('dialog', dialog().querySelector('h3').textContent);
+    document.getElementById('abt-target').value = 'TBR'; document.getElementById('abt-wip').value = 'WIP'; await save();
+    log('button', btn(), 'store', store);
+    log('=== SETTINGS menu'); const r = reloads; commands['Bookmark Tools settings…'](); await wait();
+    log('dialog', dialog().querySelector('h3').textContent, '| target', document.getElementById('abt-target').value);
+    dialog().querySelector('input[type=checkbox]').click(); await save(); log('store', store, 'reloaded', reloads > r);
+    log('menus', Object.keys(commands));
+    log('native dialogs used', out.filter(l => /^(ALERT|PROMPT|CONFIRM)/.test(l)).length);
+    log('=== END');
+  } catch (e) { log('TEST ERROR', e.stack || e.message); }
+  document.body.innerHTML = '<pre id="result"></pre>';
+  document.getElementById('result').textContent = out.join('\n');
+})();
+</script>

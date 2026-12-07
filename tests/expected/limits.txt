@@ -1,0 +1,95 @@
+=== ALL MY BOOKMARKS: per-work buttons, no whole-list button
+["Select bookmarks","Move to TBR","Add to WIP","Add to TBR","Move to WIP","Add to TBR"]
+=== a collection that is neither ["Add completed → TBR","Add in progress → WIP","Select bookmarks","Add to TBR","Add to WIP","Add to TBR","Add to WIP","Add to TBR"]
+=== MAX 1: reads no further than needed
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+submit label Move up to 1 bookmark
+over hard max -> The maximum must be a whole number between 1 and 300.
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":1,"dryRun":false}
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+[1/1] bookmark 1 → OK ["TBR"]
+Done: 1 changed, 0 already up to date, 0 failed. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 changed, 0 already up to date, 0 failed. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). || submit=OK
+requests 3 posts ["1"]
+=== ALREADY UP TO DATE costs no request
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":100,"dryRun":false}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+[1/4] bookmark 1 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+FETCH POST https://archiveofourown.org/bookmarks/4
+[2/4] bookmark 4 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/5/edit
+FETCH POST https://archiveofourown.org/bookmarks/5
+[3/4] bookmark 5 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/6/edit
+FETCH POST https://archiveofourown.org/bookmarks/6
+[4/4] bookmark 6 → OK ["TBR"]
+Done: 4 changed, 0 already up to date, 0 failed. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 4 changed, 0 already up to date, 0 failed. | Details in the console (F12). || submit=OK
+requests 10 posts ["1","4","5","6"]
+=== AO3 answers 403 on the third request
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":100,"dryRun":false}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+[1/4] bookmark 1 → OK ["TBR"]
+FETCH GET https://archiveofourown.org/bookmarks/4/edit
+Done: 1 changed, 0 already up to date, 0 failed. AO3 refused the request (error 403): 3 bookmark(s) of this run were left as they were. Wait before trying again: an hour is a safe bet. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 changed, 0 already up to date, 0 failed. | AO3 refused the request (error 403): 3 bookmark(s) of this run were left as they were. Wait before trying again: an hour is a safe bet. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). || submit=OK
+requests 5 posts ["1"]
+=== AO3 keeps answering 429
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Too many requests (429): waiting 0 s, then going on more slowly…
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Too many requests (429): waiting 0 s, then going on more slowly…
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+{}
+AO3 Bookmark Tools | Stopped: AO3 keeps answering "too many requests". Nothing more was sent. | Wait before trying again: an hour is a safe bet. || submit=OK
+requests 3 button Move completed → TBR
+=== STOP: second click on the button
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmarkable_query%5D=complete%3Atrue
+Configuration: {"add":"TBR","remove":"WIP","complete":true,"limit":100,"dryRun":false}
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+label while running: Moving 1/4… (click to stop)
+label after the click: Stopping…
+[1/4] bookmark 1 → OK ["TBR"]
+Done: 1 changed, 0 already up to date, 0 failed. You stopped the run: 3 bookmark(s) of this run were left as they were. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 changed, 0 already up to date, 0 failed. | You stopped the run: 3 bookmark(s) of this run were left as they were. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). || submit=OK
+posts ["1"] button Move completed → TBR
+=== PRIVACY, whole list: filtered, capped
+bar All 294 in this list selected | requests so far 0 | boxes ticked 6
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmark_query%5D=private%3Afalse
+Make bookmarks private | 2 bookmarks will become private. Only the first page is listed here: | Work 1 | Work 2 | Nothing else is changed: notes, tags and collections are kept. | Maximum for this run (300 at most) | About 1 minute(s) for this run: the script waits between requests so that AO3 is not overloaded. | Cancel || submit=Make 2 private
+first request FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmark_query%5D=private%3Afalse
+submit label Make 2 private
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+[1/2] bookmark 1 → already up to date
+FETCH GET https://archiveofourown.org/bookmarks/2/edit
+FETCH POST https://archiveofourown.org/bookmarks/2
+[2/2] bookmark 2 → OK private
+Done: 1 made private, 1 already up to date, 0 failed. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 made private, 1 already up to date, 0 failed. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). | Reload the page to see the new icons. || submit=OK
+posts ["2:1"] requests 4
+=== PRIVACY: stop with Cancel
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?bookmark_search%5Bbookmark_query%5D=private%3Atrue
+Reading page 2: https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/collections/WIP/bookmarks?page=2
+FETCH GET https://archiveofourown.org/bookmarks/1/edit
+FETCH POST https://archiveofourown.org/bookmarks/1
+bar while running: Making public 1/5… ("Cancel" stops)
+[1/5] bookmark 1 → OK public
+Done: 1 made public, 0 already up to date, 0 failed. You stopped the run: 4 bookmark(s) of this run were left as they were. To continue, launch it again: what is done stays done, and the script goes on with the rest. Details in the console (F12).
+summary: AO3 Bookmark Tools | Done: 1 made public, 0 already up to date, 0 failed. | You stopped the run: 4 bookmark(s) of this run were left as they were. | To continue, launch it again: what is done stays done, and the script goes on with the rest. | Details in the console (F12). | Reload the page to see the new icons. || submit=OK
+posts ["1:0"]
+native dialogs used 0
+=== END
