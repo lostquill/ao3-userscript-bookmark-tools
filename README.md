@@ -1,4 +1,4 @@
-# AO3 Bookmark Mover
+# AO3 Bookmark Tools
 
 A userscript for [Archive of Our Own](https://archiveofourown.org) that sorts your bookmarks between two collections, for example a "WIP" collection for works in progress and a "TBR" collection for completed works you want to read. When works you follow are finished, it moves their bookmarks in one go instead of making you edit them one by one.
 
@@ -19,7 +19,7 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) that sorts yo
 ## Install
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/).
-2. Open [`ao3-bookmark-mover.user.js`](ao3-bookmark-mover.user.js), click **Raw**, then confirm the installation.
+2. Open [`ao3-bookmark-tools.user.js`](ao3-bookmark-tools.user.js), click **Raw**, then confirm the installation.
 
 ## Settings
 
@@ -29,7 +29,7 @@ The first time you click one of its buttons, the script asks for:
 - an **optional collection** to remove works from when they move, such as your works-in-progress collection. Leave it empty to only add works to the target
 - the **names shown on the buttons** ("TBR" and "WIP" by default)
 
-They are remembered afterwards. To change them, click the Tampermonkey icon, then **Bookmark Mover settings…**, and reload the page. That menu also lets you choose whether the bookmarks the script creates are public (the default) or private.
+They are remembered afterwards. To change them, click the Tampermonkey icon, then **Bookmark Tools settings…**, and reload the page. That menu also lets you choose whether the bookmarks the script creates are public (the default) or private.
 
 ## In a collection's bookmarks
 

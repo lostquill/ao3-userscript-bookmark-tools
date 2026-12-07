@@ -1,10 +1,14 @@
 // ==UserScript==
-// @name         AO3 Bookmark Mover: move completed bookmarks between collections
+// @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.5
-// @description  Put your bookmarks of completed works in another AO3 collection (e.g. from "WIP" to "TBR"), from your lists or from a work's page
+// @version      1.6
+// @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR"): move completed works in one go, from your lists or from a work's page
 // @author       LostQuill
 // @license      MIT
+// @homepageURL  https://github.com/lostquill/ao3-bookmark-tools
+// @supportURL   https://github.com/lostquill/ao3-bookmark-tools/issues
+// @downloadURL  https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js
+// @updateURL    https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js
 // @match        https://archiveofourown.org/*
 // @grant        GM_registerMenuCommand
 // @grant        GM_getValue
@@ -295,7 +299,7 @@
     }
   });
 
-  GM_registerMenuCommand('Bookmark Mover settings…', () => {
+  GM_registerMenuCommand('Bookmark Tools settings…', () => {
     if (busy()) return;
     askSettings();
   });
