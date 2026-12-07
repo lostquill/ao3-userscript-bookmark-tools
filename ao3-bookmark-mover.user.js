@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AO3 Bookmark Mover: move completed bookmarks between collections
 // @namespace    https://github.com/lostquill
-// @version      1.4
-// @description  Move your bookmarks of completed works to another AO3 collection (e.g. from "WIP" to "TBR")
+// @version      1.5
+// @description  Put your bookmarks of completed works in another AO3 collection (e.g. from "WIP" to "TBR"), from your lists or from a work's page
 // @author       LostQuill
 // @license      MIT
 // @match        https://archiveofourown.org/*
@@ -65,6 +65,22 @@
   }
 
   const targetLabel = () => GM_getValue('label', '') || 'TBR';
+  const wipLabel = () => GM_getValue('wipLabel', '') || 'WIP';
+
+  // Settings on their own, from the Tampermonkey menu, on any page
+  function askSettings() {
+    if (!askCollections()) return;
+    const answer = prompt(
+      "Bookmarks created by the 'Add to' button on a work's page: 'public' or 'private'?",
+      GM_getValue('private', false) ? 'private' : 'public'
+    );
+    if (answer !== null) {
+      const choice = answer.trim().toLowerCase();
+      if (choice !== 'public' && choice !== 'private') { alert("Type 'public' or 'private'."); return; }
+      GM_setValue('private', choice === 'private');
+    }
+    alert('Settings saved. Reload the page to update the buttons.');
+  }
 
   function askCollections() {
     const target = (prompt(
@@ -87,6 +103,10 @@
     if (wip && same(wip, target)) { alert('The two collections must be different.'); return null; }
 
     const label = (prompt('Name of the target shown on the buttons:', targetLabel()) || '').trim() || targetLabel();
+    if (wip) {
+      const name = (prompt('Name of the optional collection shown on the buttons:', wipLabel()) || '').trim() || wipLabel();
+      GM_setValue('wipLabel', name);
+    }
 
     GM_setValue('target', target);
     GM_setValue('source', wip);
@@ -232,7 +252,7 @@
     // 2. Edit each bookmark
     const count = { ok: 0, planned: 0, skipped: 0, fail: 0 };
     for (const [i, id] of list.entries()) {
-      onProgress(`${config.mode === 'move' && config.wip ? 'Moving' : 'Copying'} ${i + 1}/${list.length}…`);
+      onProgress(`${config.mode === 'move' && config.wip ? 'Moving' : 'Adding'} ${i + 1}/${list.length}…`);
       await pace();
       count[await moveOne(id, config, `[${i + 1}/${list.length}] bookmark ${id}`)]++;
     }
@@ -275,6 +295,11 @@
     }
   });
 
+  GM_registerMenuCommand('Bookmark Mover settings…', () => {
+    if (busy()) return;
+    askSettings();
+  });
+
   // --- Buttons on the page --------------------------------------------------
 
   const labelled = []; // buttons whose text depends on the saved target name
@@ -297,15 +322,15 @@
   }
 
   // A real move only happens on the page of the collection the works are removed from.
-  // Everywhere else the buttons copy: the work is added to the target, nothing is removed.
+  // Everywhere else the buttons only add the work to the target: nothing is removed.
   function pageMode() {
     const now = savedCollections();
     const page = pageCollection();
     return now && now.wip && page && same(page, now.wip) ? 'move' : 'add';
   }
 
-  // Before the first setup, the buttons announce the script's main use: a move
-  const verb = () => (!savedCollections() || pageMode() === 'move' ? 'Move' : 'Copy');
+  // "Move" only when something will really be removed; before the first setup, nothing is
+  const verb = () => (pageMode() === 'move' ? 'Move' : 'Add');
 
   async function onMoveAllClick(a) {
     if (busy()) return;
@@ -355,10 +380,10 @@
     pending++;
     queue = queue.then(async () => {
       await pace();
-      a.textContent = verb() === 'Move' ? 'Moving…' : 'Copying…';
+      a.textContent = verb() === 'Move' ? 'Moving…' : 'Adding…';
       const result = await moveOne(id, { ...collections, mode: pageMode(), dryRun: false }, `bookmark ${id}`);
       if (result === 'ok') {
-        a.textContent = verb() === 'Move' ? 'Moved ✓' : 'Copied ✓';
+        a.textContent = verb() === 'Move' ? 'Moved ✓' : 'Added ✓';
       } else if (result === 'skipped') {
         a.textContent = 'Already there';
       } else {
@@ -380,7 +405,7 @@
       addButton(nav, nav.firstChild, () => `${verb()} completed → ${targetLabel()}`, onMoveAllClick);
     }
 
-    // 2. One button per completed work, in your own bookmark's actions, before "Edit".
+    // 2. One button per completed work, in your own bookmark's actions.
     //    Not on a bookmark that is already in the target.
     document.querySelectorAll('li.bookmark').forEach(li => {
       if (!li.querySelector('.required-tags .complete-yes')) return;
@@ -392,7 +417,97 @@
         return name && same(decodeURIComponent(name[1]), saved.target);
       });
       if (inTarget) return;
-      addButton(edit.closest('ul'), edit.closest('li'), () => `${verb()} to ${targetLabel()}`, a => onMoveOneClick(a, m[1]));
+      // Between "Delete" and "Add To Collection"; before "Edit" if AO3 ever drops that link
+      const actions = edit.closest('ul');
+      const addToCollection = actions.querySelector('a[href$="/collection_items/new"]');
+      const before = (addToCollection || edit).closest('li');
+      addButton(actions, before, () => `${verb()} to ${targetLabel()}`, a => onMoveOneClick(a, m[1]));
     });
+  }
+
+  // --- Button on a work's page ----------------------------------------------
+  // A completed work belongs in the target, a work in progress in the optional
+  // collection. The button puts it there, creating the bookmark if needed.
+
+  // AO3 puts your bookmark form for this work in the page, for a new or an existing bookmark
+  function workBookmarkForm() {
+    const input = document.querySelector('#bookmark-form [name="bookmark[collection_names]"]');
+    return input ? { input, form: input.closest('form') } : null;
+  }
+
+  // true, false, or null when the page doesn't say (chapters read "3/3", "6/35" or "6/?")
+  function workIsComplete() {
+    const chapters = document.querySelector('dl.stats dd.chapters');
+    const m = chapters && chapters.textContent.replace(/,/g, '').trim().match(/^(\d+)\/(\d+|\?)$/);
+    return m ? m[1] === m[2] : null;
+  }
+
+  // What the button would do right now, or null when there is nothing to do
+  function workPlan() {
+    const found = workBookmarkForm();
+    const complete = workIsComplete();
+    if (!found || complete === null) return null;
+
+    const now = savedCollections();
+    // Nothing set up yet: offer the script's main use, the first click asks for the settings
+    if (!now) return complete ? { verb: 'Add', label: targetLabel() } : null;
+
+    const current = found.input.value.split(',').map(s => s.trim()).filter(Boolean);
+    const has = name => !!name && current.some(c => same(c, name));
+    const dest = complete ? now.target : now.wip;
+    const other = complete ? now.wip : now.target;
+    if (!dest || has(dest)) return null;
+
+    // In the other collection: a real move. Otherwise the work is only added.
+    const moving = has(other);
+    return {
+      verb: moving ? 'Move' : 'Add',
+      label: complete ? targetLabel() : wipLabel(),
+      names: current.filter(c => !(moving && same(c, other))).concat(dest),
+      form: found.form,
+    };
+  }
+
+  async function onWorkClick(a) {
+    if (a.dataset.state) return; // already running or done
+    if (!savedCollections() && !askCollections()) return;
+    const plan = workPlan();
+    if (!plan) {
+      alert('Nothing to do: this work is already where it belongs, or no collection is set for it.');
+      refreshLabels();
+      return;
+    }
+
+    a.dataset.state = 'running';
+    a.textContent = plan.verb === 'Move' ? 'Moving…' : 'Adding…';
+    try {
+      const data = new FormData(plan.form); // keeps every existing field (notes, tags, token…)
+      data.set('bookmark[collection_names]', plan.names.join(', '));
+      // Only a new bookmark gets the public/private setting; an existing one keeps its own
+      const creating = !plan.form.querySelector('[name="_method"]');
+      if (creating) data.set('bookmark[private]', GM_getValue('private', false) ? '1' : '0');
+
+      await pace();
+      const after = await request(new URL(plan.form.getAttribute('action'), BASE).href, { method: 'POST', body: data });
+      const error = after.querySelector('#error, .error');
+      if (error) throw new Error(error.textContent.trim().replace(/\s+/g, ' '));
+
+      console.log('Bookmark saved, collections:', plan.names);
+      a.textContent = plan.verb === 'Move' ? 'Moved ✓' : 'Added ✓';
+      // AO3's own bookmark form on this page is now out of date: reload to refresh it
+      setTimeout(() => location.reload(), 1200);
+    } catch (e) {
+      console.error(e);
+      delete a.dataset.state;
+      a.textContent = 'Failed, retry?';
+      alert('Error: ' + e.message);
+    }
+  }
+
+  const workNav = document.querySelector('ul.work.navigation.actions');
+  const workBookmark = workNav && workNav.querySelector('li.bookmark');
+  if (workBookmark && workPlan()) {
+    const text = () => { const plan = workPlan(); return plan ? `${plan.verb} to ${plan.label}` : 'Up to date'; };
+    addButton(workNav, workBookmark.nextSibling, text, onWorkClick);
   }
 })();
