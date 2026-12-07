@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.6
+// @version      1.7
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR"): move completed works in one go, from your lists or from a work's page
 // @author       LostQuill
 // @license      MIT
@@ -51,12 +51,16 @@
 
   // --- Where we are ---------------------------------------------------------
 
-  // Short name of the collection whose bookmarks are listed on this page, or null.
-  // The script only works there: never on "all my bookmarks" or other lists.
+  // true on a list of bookmarks that can be read page after page
+  const onBookmarkList = () => /\/bookmarks$/.test(location.pathname);
+
+  // Short name of the collection this page belongs to, or null: its bookmarks, or its
+  // home page with its recent bookmarks. The script only works there: never on
+  // "all my bookmarks" or other lists.
   function pageCollection() {
-    if (!/\/bookmarks$/.test(location.pathname)) return null;
-    const fromPath = location.pathname.match(/^\/collections\/([^/]+)\/bookmarks$/);
-    return fromPath ? decodeURIComponent(fromPath[1]) : new URLSearchParams(location.search).get('collection_id');
+    const fromPath = location.pathname.match(/^\/collections\/([^/]+)(\/bookmarks)?\/?$/);
+    if (fromPath) return decodeURIComponent(fromPath[1]);
+    return onBookmarkList() ? new URLSearchParams(location.search).get('collection_id') : null;
   }
 
   // --- Settings -------------------------------------------------------------
@@ -140,21 +144,21 @@
       'OK = save the changes for real\n' +
       'Cancel = dry run (nothing is modified, results in the console)'
     );
-    return { ...collections, mode, limit, dryRun };
+    return { add: collections.target, remove: mode === 'move' ? collections.wip : '', limit, dryRun };
   }
 
-  // Says why nothing can be done on this page, or returns false when all is fine
+  // Says why the whole list can't be processed here, or returns false when all is fine
   function wrongPage(collections) {
     const page = pageCollection();
-    if (!page) return 'Open the bookmarks of a collection first.';
+    if (!page || !onBookmarkList()) return 'Open the bookmarks of a collection first.';
     if (same(page, collections.target)) return `This is the target collection (${collections.target}): nothing to move here.`;
     return false;
   }
 
   // --- Moving bookmarks -----------------------------------------------------
 
-  // Edits one bookmark: adds it to the target and, in 'move' mode, removes it from
-  // the optional collection. Its other collections are never touched.
+  // Edits one bookmark: adds it to the collection config.add and, when config.remove
+  // is set, removes it from that one. Its other collections are never touched.
   // Returns 'ok', 'planned' (dry run), 'skipped' or 'fail'.
   async function moveOne(id, config, label) {
     try {
@@ -165,8 +169,8 @@
       const form = input.closest('form');
       const current = input.value.split(',').map(s => s.trim()).filter(Boolean);
 
-      let updated = current.some(c => same(c, config.target)) ? [...current] : [...current, config.target];
-      if (config.mode === 'move' && config.wip) updated = updated.filter(c => !same(c, config.wip));
+      let updated = current.some(c => same(c, config.add)) ? [...current] : [...current, config.add];
+      if (config.remove) updated = updated.filter(c => !same(c, config.remove));
 
       if (updated.join(',') === current.join(',')) {
         console.log(label, '→ already up to date', current);
@@ -199,22 +203,23 @@
   }
 
   // First page to read: the list on screen, filters included
-  function listUrl() {
+  function listUrl(complete = true) {
     const start = new URL(location.href);
     start.hash = '';
     start.searchParams.delete('page'); // always start from page 1 of the results
 
-    // Ask AO3 for completed works only, so fewer pages have to be read
+    // Ask AO3 for the works we want only (completed, or in progress), so fewer pages have to be read
     // (unless the search box already says something about "complete")
     const QUERY = 'bookmark_search[bookmarkable_query]';
     const query = (start.searchParams.get(QUERY) || '').trim();
-    if (!/\bcomplete\s*:/i.test(query)) start.searchParams.set(QUERY, `${query} complete:true`.trim());
+    if (!/\bcomplete\s*:/i.test(query)) start.searchParams.set(QUERY, `${query} complete:${complete}`.trim());
     return start.href;
   }
 
-  // Reads one page of results: the IDs of YOUR bookmarks of COMPLETE works
-  // (only bookmarks with an "Edit" link are yours) and the URL of the next page
-  async function readPage(url) {
+  // Reads one page of results: the IDs of YOUR bookmarks of completed works, or of
+  // works in progress (only bookmarks with an "Edit" link are yours), and the URL
+  // of the next page
+  async function readPage(url, complete = true) {
     await pace();
     const doc = await request(url);
     const ids = [];
@@ -222,41 +227,44 @@
       const edit = li.querySelector('a[href*="/bookmarks/"][href$="/edit"]');
       const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
       if (!m) return;
-      if (!li.querySelector('.required-tags .complete-yes')) return;
+      if (!li.querySelector(complete ? '.required-tags .complete-yes' : '.required-tags .complete-no')) return;
       ids.push(m[1]);
     });
     const next = doc.querySelector('ol.pagination li.next a');
     return { ids, next: next ? new URL(next.getAttribute('href'), BASE).href : null };
   }
 
+  // config.complete: process completed works (the default) or works in progress
   // firstPage: the first page of results, when it has already been read
   async function run(config, onProgress = () => {}, firstPage = null) {
     console.log('Configuration:', config);
+    const complete = config.complete !== false;
+    const kind = complete ? 'completed' : 'in-progress';
 
     // 1. Collect the bookmarks to process, page after page
     const ids = new Set(firstPage ? firstPage.ids : []);
-    let url = firstPage ? firstPage.next : listUrl();
+    let url = firstPage ? firstPage.next : listUrl(complete);
     let page = firstPage ? 2 : 1;
     while (url) {
       console.log(`Reading page ${page}:`, url);
       onProgress(`Reading page ${page}…`);
-      const result = await readPage(url);
+      const result = await readPage(url, complete);
       result.ids.forEach(id => ids.add(id));
       url = result.next;
       page++;
     }
 
     const list = [...ids].slice(0, config.limit);
-    console.log(`${ids.size} completed bookmark(s) of yours found, ${list.length} to process.`);
+    console.log(`${ids.size} ${kind} bookmark(s) of yours found, ${list.length} to process.`);
     if (!list.length) {
-      alert('Nothing to do: no completed bookmark of yours was found in this list.');
+      alert(`Nothing to do: no ${kind} bookmark of yours was found in this list.`);
       return;
     }
 
     // 2. Edit each bookmark
     const count = { ok: 0, planned: 0, skipped: 0, fail: 0 };
     for (const [i, id] of list.entries()) {
-      onProgress(`${config.mode === 'move' && config.wip ? 'Moving' : 'Adding'} ${i + 1}/${list.length}…`);
+      onProgress(`${config.remove ? 'Moving' : 'Adding'} ${i + 1}/${list.length}…`);
       await pace();
       count[await moveOne(id, config, `[${i + 1}/${list.length}] bookmark ${id}`)]++;
     }
@@ -281,10 +289,10 @@
   // Advanced run from the Tampermonkey menu: add mode, maximum, dry run
   GM_registerMenuCommand('Move completed bookmarks…', async () => {
     if (busy()) return;
-    if (!pageCollection()) { alert('Open the bookmarks of a collection first.'); return; }
+    if (!pageCollection() || !onBookmarkList()) { alert('Open the bookmarks of a collection first.'); return; }
     const config = askConfig();
     if (!config) return;
-    const problem = wrongPage(config);
+    const problem = wrongPage(savedCollections());
     if (problem) { alert(problem); return; }
 
     alert('Started. Keep this tab open; progress is shown in the console (F12).');
@@ -325,44 +333,36 @@
     labelled.push({ a, text });
   }
 
-  // A real move only happens on the page of the collection the works are removed from.
-  // Everywhere else the buttons only add the work to the target: nothing is removed.
-  function pageMode() {
-    const now = savedCollections();
-    const page = pageCollection();
-    return now && now.wip && page && same(page, now.wip) ? 'move' : 'add';
-  }
-
-  // "Move" only when something will really be removed; before the first setup, nothing is
-  const verb = () => (pageMode() === 'move' ? 'Move' : 'Add');
-
-  async function onMoveAllClick(a) {
+  // Whole list: every completed work of the list, or every work in progress
+  async function onMoveAllClick(a, complete) {
     if (busy()) return;
     running = true;
     a.dataset.state = 'running';
     try {
       // Look first: no question is asked when there is nothing to move
       a.textContent = 'Checking…';
-      const first = await readPage(listUrl());
+      const first = await readPage(listUrl(complete), complete);
       if (!first.ids.length && !first.next) {
-        alert('No completed work in this list: nothing to move.');
+        alert(`No ${complete ? 'completed work' : 'work in progress'} in this list: nothing to move.`);
         return;
       }
 
-      const collections = savedCollections() || askCollections();
-      if (!collections) return;
-      const problem = wrongPage(collections);
-      if (problem) { alert(problem); return; }
+      if (!savedCollections() && !askCollections()) return;
+      const plan = listPlan(complete, () => false);
+      if (!plan || !onBookmarkList()) {
+        alert('Nothing to do: with these collections, these works are already where they belong.');
+        return;
+      }
 
-      const mode = pageMode();
       const found = first.next ? `${first.ids.length} or more (several pages)` : first.ids.length;
       const ok = confirm(
-        `Completed bookmarks found: ${found}.\n\n` +
-        `Add them to ${collections.target}` + (mode === 'move' ? ` and remove them from ${collections.wip}?` : '?') + '\n\n' +
+        `${complete ? 'Completed' : 'In-progress'} bookmarks found: ${found}.\n\n` +
+        `Add them to ${plan.add}` + (plan.remove ? ` and remove them from ${plan.remove}?` : '?') + '\n\n' +
         'Keep this tab open until the summary appears.'
       );
       if (!ok) return;
-      await run({ ...collections, mode, limit: Infinity, dryRun: false }, text => { a.textContent = text; }, first);
+      const config = { add: plan.add, remove: plan.remove, complete, limit: Infinity, dryRun: false };
+      await run(config, text => { a.textContent = text; }, first);
     } catch (e) {
       console.error(e);
       alert('Error: ' + e.message);
@@ -373,21 +373,49 @@
     }
   }
 
-  function onMoveOneClick(a, id) {
+  // What the button of one bookmark in a list would do right now, or null when there
+  // is nothing to do. Same rule as on a work's page: a completed work belongs in the
+  // target, a work in progress in the optional collection.
+  //   complete: is the work completed?   has(name): is the bookmark in that collection?
+  function listPlan(complete, has) {
+    const now = savedCollections();
+    // Nothing set up yet: offer the script's main use, the first click asks for the settings
+    if (!now) return complete ? { verb: 'Add', label: targetLabel() } : null;
+
+    const page = pageCollection();
+    const dest = complete ? now.target : now.wip;
+    const other = complete ? now.wip : now.target;
+    if (!dest || !page || same(page, dest) || has(dest)) return null;
+
+    // On the other collection's own page: a real move. Elsewhere the work is only added.
+    const moving = !!other && same(page, other);
+    return {
+      verb: moving ? 'Move' : 'Add',
+      label: complete ? targetLabel() : wipLabel(),
+      add: dest,
+      remove: moving ? other : '',
+    };
+  }
+
+  function onMoveOneClick(a, id, getPlan) {
     if (a.dataset.state) return; // already queued, moving or moved
     if (running) { alert('A run is already in progress in this tab.'); return; }
-    const collections = savedCollections() || askCollections();
-    if (!collections) return;
+    if (!savedCollections() && !askCollections()) return;
+    const plan = getPlan();
+    if (!plan) {
+      alert('Nothing to do: this work is already where it belongs, or no collection is set for it.');
+      return;
+    }
 
     a.dataset.state = 'queued';
     a.textContent = 'Queued…';
     pending++;
     queue = queue.then(async () => {
       await pace();
-      a.textContent = verb() === 'Move' ? 'Moving…' : 'Adding…';
-      const result = await moveOne(id, { ...collections, mode: pageMode(), dryRun: false }, `bookmark ${id}`);
+      a.textContent = plan.verb === 'Move' ? 'Moving…' : 'Adding…';
+      const result = await moveOne(id, { add: plan.add, remove: plan.remove, dryRun: false }, `bookmark ${id}`);
       if (result === 'ok') {
-        a.textContent = verb() === 'Move' ? 'Moved ✓' : 'Added ✓';
+        a.textContent = plan.verb === 'Move' ? 'Moved ✓' : 'Added ✓';
       } else if (result === 'skipped') {
         a.textContent = 'Already there';
       } else {
@@ -398,34 +426,47 @@
     });
   }
 
-  // Buttons only appear on the bookmarks of a collection that isn't the target
+  // Buttons only appear on a collection's pages: its bookmarks, and its home page
   const collection = pageCollection();
   const saved = savedCollections();
-  if (collection && !(saved && same(collection, saved.target))) {
-    // 1. One button for the whole list, next to AO3's own page actions.
-    //    When an optional collection is set, only on that collection's page.
-    const nav = document.querySelector('#main > ul.navigation.actions');
-    if (nav && !(saved && saved.wip && !same(collection, saved.wip))) {
-      addButton(nav, nav.firstChild, () => `${verb()} completed → ${targetLabel()}`, onMoveAllClick);
+  if (collection) {
+    // 1. Buttons for the whole list of bookmarks, next to AO3's own page actions: one for
+    //    the completed works, one for the works in progress. Same rule as for one bookmark,
+    //    so none on the page of the collection the works already belong to.
+    const nav = onBookmarkList() && document.querySelector('#main > ul.navigation.actions');
+    if (nav) {
+      [false, true].forEach(complete => { // each is inserted first: completed ends up on the left
+        const plan = () => listPlan(complete, () => false);
+        if (!plan()) return;
+        const text = () => {
+          const now = plan();
+          return now ? `${now.verb} ${complete ? 'completed' : 'in progress'} → ${now.label}` : 'Up to date';
+        };
+        addButton(nav, nav.firstChild, text, a => onMoveAllClick(a, complete));
+      });
     }
 
-    // 2. One button per completed work, in your own bookmark's actions.
-    //    Not on a bookmark that is already in the target.
+    // 2. One button per work that isn't where it belongs, in your own bookmark's actions
+    //    (".own" is a <li> in a list of bookmarks, a <div> in a collection's recent bookmarks)
     document.querySelectorAll('li.bookmark').forEach(li => {
-      if (!li.querySelector('.required-tags .complete-yes')) return;
-      const edit = li.querySelector('li.own ul.actions a[href*="/bookmarks/"][href$="/edit"]');
+      const status = li.querySelector('.required-tags .complete-yes, .required-tags .complete-no');
+      if (!status) return;
+      const complete = status.classList.contains('complete-yes');
+      const edit = li.querySelector('.own ul.actions a[href*="/bookmarks/"][href$="/edit"]');
       const m = edit && edit.getAttribute('href').match(/bookmarks\/(\d+)\/edit/);
       if (!m) return;
-      const inTarget = saved && [...li.querySelectorAll('li.own a[href*="/collections/"]')].some(link => {
-        const name = link.getAttribute('href').match(/\/collections\/([^/?#]+)/);
-        return name && same(decodeURIComponent(name[1]), saved.target);
-      });
-      if (inTarget) return;
+      const names = [...li.querySelectorAll('.own a[href*="/collections/"]')]
+        .map(link => link.getAttribute('href').match(/\/collections\/([^/?#]+)/))
+        .filter(Boolean)
+        .map(name => decodeURIComponent(name[1]));
+      const plan = () => listPlan(complete, name => names.some(n => same(n, name)));
+      if (!plan()) return;
       // Between "Delete" and "Add To Collection"; before "Edit" if AO3 ever drops that link
       const actions = edit.closest('ul');
       const addToCollection = actions.querySelector('a[href$="/collection_items/new"]');
       const before = (addToCollection || edit).closest('li');
-      addButton(actions, before, () => `${verb()} to ${targetLabel()}`, a => onMoveOneClick(a, m[1]));
+      const text = () => { const now = plan(); return now ? `${now.verb} to ${now.label}` : 'Up to date'; };
+      addButton(actions, before, text, a => onMoveOneClick(a, m[1], plan));
     });
   }
 

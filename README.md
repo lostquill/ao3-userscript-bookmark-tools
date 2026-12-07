@@ -8,8 +8,8 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 ## Features
 
 - A button on a work's own page bookmarks it straight into the right collection: completed works go to your target collection, works in progress to the other one
-- A button at the top of a collection's bookmarks moves every **completed work** to the target collection at once
-- A button on each completed work moves just that one
+- A button at the top of a collection's bookmarks moves every **completed work** to the target collection at once, and another one sends every work in progress back to the other collection
+- A button on each bookmark moves just that one: completed works to the target, works in progress back to the other collection
 - A bookmark's other collections are never touched
 - Goes through every page of results
 - Only edits your own bookmarks
@@ -41,21 +41,37 @@ They are remembered afterwards. To change them, click the Tampermonkey icon, the
 
 To move a single work instead, click **Move to TBR** on its bookmark, between **Delete** and **Add To Collection**. You can click several in a row: they are queued.
 
-### Move or add
+### One button per bookmark
 
-The buttons say what they will do:
+Each of your bookmarks gets a button when the work is not where it belongs: a completed work belongs in the target collection, a work in progress in the optional one. These buttons also appear on a collection's home page, under **Recent bookmarks**.
 
-- **Move**: the bookmark is added to the target collection and removed from the optional collection. This is what you get on the optional collection's own page.
-- **Add**: the bookmark is only added to the target collection, and nothing is removed. This is what you get on every other collection's page, or when no optional collection is set.
+| The work is | You are on the page of | Button | What it does |
+| --- | --- | --- | --- |
+| Completed | the optional collection | **Move to TBR** | Adds it to the target, removes it from the optional collection |
+| Completed | another collection | **Add to TBR** | Adds it to the target |
+| Completed | the target | none | |
+| In progress | the target | **Move to WIP** | Adds it to the optional collection, removes it from the target |
+| In progress | another collection | **Add to WIP** | Adds it to the optional collection |
+| In progress | the optional collection | none | |
 
-Either way, its other collections are left alone.
+- **Move** only happens on the page of the collection the work leaves. Everywhere else the work is only added, and nothing is removed.
+- No button when the bookmark is already in the right collection.
+- A work in progress gets no button when no optional collection is set.
+- Either way, the bookmark's other collections are left alone.
 
-### Where the buttons appear
+### The button for the whole list
 
-Only on the bookmarks of a collection, never on the list of all your bookmarks, and never on the target collection itself.
+At the top of a collection's bookmarks, the same rule applies to the whole list, with one button for the completed works and one for the works in progress:
 
-- **Move to TBR** (or **Add to TBR**) appears on your bookmarks of completed works that are not already in the target.
-- **Move completed → TBR** appears on the optional collection's page if you set one. Otherwise **Add completed → TBR** appears on every collection's page.
+| You are on the bookmarks of | Buttons |
+| --- | --- |
+| the optional collection | **Move completed → TBR** |
+| the target | **Move in progress → WIP** |
+| another collection | **Add completed → TBR** and **Add in progress → WIP** |
+
+Nothing changes on the click itself: the script first counts the works, then asks you to confirm. Without an optional collection, only **Add completed → TBR** exists.
+
+The script's buttons only appear on a collection's pages, never on the list of all your bookmarks.
 
 ### Dry run, add mode and other options
 
@@ -87,7 +103,7 @@ A button appears next to AO3's **Bookmark** button when the work is not where it
 
 Keep the tab open until the summary appears. Details are in the browser console (F12).
 
-Expect at least 10 seconds per page of completed works, then 10 seconds per bookmark. In a collection's bookmarks, works in progress are always ignored.
+Expect at least 10 seconds per page of completed works, then 10 seconds per bookmark. The Tampermonkey menu's **Move completed bookmarks…** only handles completed works.
 
 After a change, AO3 can take a minute or so before a collection's list shows it.
 
