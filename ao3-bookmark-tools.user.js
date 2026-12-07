@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AO3 Bookmark Tools
 // @namespace    https://github.com/lostquill
-// @version      1.11
+// @version      1.12
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR") from your lists or from a work's page, and make several bookmarks private or public at once
 // @author       LostQuill
 // @license      MIT
@@ -74,6 +74,33 @@
       : 'Error: ' + e.message;
   }
 
+  // --- Saved settings -------------------------------------------------------
+  // Tampermonkey's storage when it is there. Some userscript managers, such as
+  // Userscripts for Safari on iPhone, have no GM_getValue / GM_setValue: the settings
+  // then go in the browser's own storage for AO3. They are not shared between the
+  // two, nor between devices.
+  const hasGMStorage = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+  const STORAGE_PREFIX = 'ao3-bookmark-tools:';
+
+  function getValue(key, fallback) {
+    if (hasGMStorage) return GM_getValue(key, fallback);
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFIX + key);
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function setValue(key, value) {
+    if (hasGMStorage) { GM_setValue(key, value); return; }
+    try {
+      localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+    } catch (e) {
+      console.warn('AO3 Bookmark Tools: this setting could not be saved', e);
+    }
+  }
+
   // --- Where we are ---------------------------------------------------------
 
   // true on a list of bookmarks that can be read page after page
@@ -93,12 +120,12 @@
   // wip:    the collection they are removed from when they move (optional)
 
   function savedCollections() {
-    const target = GM_getValue('target', '');
-    return target ? { target, wip: GM_getValue('source', '') || '' } : null;
+    const target = getValue('target', '');
+    return target ? { target, wip: getValue('source', '') || '' } : null;
   }
 
-  const targetLabel = () => GM_getValue('label', '') || 'TBR';
-  const wipLabel = () => GM_getValue('wipLabel', '') || 'WIP';
+  const targetLabel = () => getValue('label', '') || 'TBR';
+  const wipLabel = () => getValue('wipLabel', '') || 'WIP';
 
   // --- Dialogs --------------------------------------------------------------
   // The script's own dialogs, built with AO3's markup so the site skin styles them.
@@ -211,11 +238,11 @@
   function settingsDialog() {
     return openDialog('Bookmark Tools settings', (form, close) => {
       const field = (id, value) => h('input', { type: 'text', id, value });
-      const target = field('abt-target', GM_getValue('target', ''));
+      const target = field('abt-target', getValue('target', ''));
       const label = field('abt-label', targetLabel());
-      const wip = field('abt-wip', GM_getValue('source', '') || '');
+      const wip = field('abt-wip', getValue('source', '') || '');
       const wipName = field('abt-wip-label', wipLabel());
-      const isPrivate = h('input', { type: 'checkbox', checked: !!GM_getValue('private', false) });
+      const isPrivate = h('input', { type: 'checkbox', checked: !!getValue('private', false) });
       const error = h('p', { className: 'abt-error' });
       const row = (input, name) => h('div', { className: 'abt-row' },
         h('label', { htmlFor: input.id, textContent: 'Collection' }), input,
@@ -238,11 +265,11 @@
         const names = { target: target.value.trim(), wip: wip.value.trim() };
         if (!names.target) { error.textContent = 'The collection for completed works is required.'; target.focus(); return; }
         if (same(names.target, names.wip)) { error.textContent = 'The two collections must be different.'; wip.focus(); return; }
-        GM_setValue('target', names.target);
-        GM_setValue('source', names.wip);
-        GM_setValue('label', label.value.trim() || 'TBR');
-        GM_setValue('wipLabel', wipName.value.trim() || 'WIP');
-        GM_setValue('private', isPrivate.checked);
+        setValue('target', names.target);
+        setValue('source', names.wip);
+        setValue('label', label.value.trim() || 'TBR');
+        setValue('wipLabel', wipName.value.trim() || 'WIP');
+        setValue('private', isPrivate.checked);
         refreshLabels();
         close(names);
       });
@@ -330,7 +357,7 @@
         if (problem) { error.textContent = problem; return; }
 
         // What is typed here becomes the saved collection for this kind of works
-        GM_setValue(complete ? 'target' : 'source', name);
+        setValue(complete ? 'target' : 'source', name);
         refreshLabels();
         close({ add: name, remove: remove.checked ? page : '', complete, limit: limit.value(), dryRun: dryRun.checked });
       });
@@ -557,7 +584,7 @@
   }
 
   // In the Tampermonkey menu…
-  GM_registerMenuCommand('Bookmark Tools settings…', openSettings);
+  if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('Bookmark Tools settings…', openSettings);
 
   // …and in the "Userscripts" menu of AO3's navigation bar. That menu is a convention
   // shared by AO3 userscripts: the first script that needs it creates it.
@@ -824,7 +851,7 @@
       data.set('bookmark[collection_names]', plan.names.join(', '));
       // Only a new bookmark gets the public/private setting; an existing one keeps its own
       const creating = !plan.form.querySelector('[name="_method"]');
-      if (creating) data.set('bookmark[private]', GM_getValue('private', false) ? '1' : '0');
+      if (creating) data.set('bookmark[private]', getValue('private', false) ? '1' : '0');
 
       const after = await request(new URL(plan.form.getAttribute('action'), BASE).href, { method: 'POST', body: data });
       const error = after.querySelector('#error, .error');

@@ -30,6 +30,12 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 
 Tampermonkey then keeps the script up to date by itself.
 
+### On a phone
+
+The script does not need Tampermonkey's own functions, so it should also run in other userscript managers, such as [Userscripts](https://github.com/quoid/userscripts) for Safari on iPhone and iPad: save `ao3-bookmark-tools.user.js` in the folder that app uses, then allow it on `archiveofourown.org`.
+
+There, the settings are kept in the browser's storage for AO3: they are separate from the ones on your computer, so enter them again from the **Userscripts** menu of AO3's navigation bar.
+
 ## Settings
 
 Open the settings from the **Userscripts** menu in AO3's navigation bar, then **Bookmark Tools**. The same entry exists in the Tampermonkey menu, as **Bookmark Tools settings…** The settings also open by themselves the first time you click one of the script's buttons.

@@ -50,6 +50,13 @@
     log('dialog', dialog().querySelector('h3').textContent, '| target', document.getElementById('abt-target').value);
     dialog().querySelector('input[type=checkbox]').click(); await save(); log('store', store, 'reloaded', reloads > r);
     log('menus', Object.keys(commands));
+    log('=== WITHOUT Tampermonkey functions (Userscripts on Safari): settings in localStorage');
+    delete window.GM_getValue; delete window.GM_setValue; delete window.GM_registerMenuCommand; localStorage.clear();
+    document.querySelectorAll('#scriptconfig').forEach(e => e.remove());
+    log('fresh', setup('3/3', '', false)); document.querySelector('.abm-button a').click(); await wait();
+    document.getElementById('abt-target').value = 'TBR'; document.getElementById('abt-wip').value = 'WIP'; await save();
+    log('button', btn(), 'localStorage', Object.keys(localStorage).sort().map(k => k + '=' + localStorage.getItem(k)));
+    log('read back: in progress', setup('6/35', '', false), '| complete, in WIP', setup('35/35', 'WIP', true));
     log('native dialogs used', out.filter(l => /^(ALERT|PROMPT|CONFIRM)/.test(l)).length);
     log('=== END');
   } catch (e) { log('TEST ERROR', e.stack || e.message); }

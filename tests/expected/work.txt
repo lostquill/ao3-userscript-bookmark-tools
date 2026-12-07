@@ -44,5 +44,11 @@ button ["Added ✓"] store {"target":"TBR","source":"WIP","label":"TBR","wipLabe
 dialog Bookmark Tools settings | target TBR
 store {"target":"TBR","source":"WIP","label":"TBR","wipLabel":"WIP","private":true} reloaded true
 menus ["Bookmark Tools settings…"]
+=== WITHOUT Tampermonkey functions (Userscripts on Safari): settings in localStorage
+fresh ["Add to TBR"]
+FETCH POST /works/55/bookmarks {"method":null,"cols":"TBR","priv":["0"],"notes":"typed notes","tags":"t1","token":"tok"}
+Bookmark saved, collections: ["TBR"]
+button ["Added ✓"] localStorage ["ao3-bookmark-tools:label=\"TBR\"","ao3-bookmark-tools:private=false","ao3-bookmark-tools:source=\"WIP\"","ao3-bookmark-tools:target=\"TBR\"","ao3-bookmark-tools:wipLabel=\"WIP\""]
+read back: in progress ["Add to WIP"] | complete, in WIP ["Move to TBR"]
 native dialogs used 0
 === END
