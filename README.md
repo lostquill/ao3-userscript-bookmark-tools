@@ -6,7 +6,7 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 - **Move** completed works from one collection to the other in one go, instead of editing their bookmarks one by one.
 - Switch several bookmarks to **private or public** at once.
 
-**[Install](https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js)** (needs [Tampermonkey](https://www.tampermonkey.net/))
+**[Install](https://raw.githubusercontent.com/lostquill/ao3-userscript-bookmark-tools/main/ao3-bookmark-tools.user.js)** (needs [Tampermonkey](https://www.tampermonkey.net/))
 
 ## Features
 
@@ -26,7 +26,7 @@ A userscript for [Archive of Our Own](https://archiveofourown.org) for readers w
 ## Install
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/).
-2. Click **[Install AO3 Bookmark Tools](https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js)**, then confirm in the Tampermonkey page that opens.
+2. Click **[Install AO3 Bookmark Tools](https://raw.githubusercontent.com/lostquill/ao3-userscript-bookmark-tools/main/ao3-bookmark-tools.user.js)**, then confirm in the Tampermonkey page that opens.
 
 Tampermonkey then keeps the script up to date by itself.
 

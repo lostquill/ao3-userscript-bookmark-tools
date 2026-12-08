@@ -5,10 +5,10 @@
 // @description  Sort your AO3 bookmarks between two collections (e.g. "WIP" and "TBR") from your lists or from a work's page, and make several bookmarks private or public at once
 // @author       LostQuill
 // @license      MIT
-// @homepageURL  https://github.com/lostquill/ao3-bookmark-tools
-// @supportURL   https://github.com/lostquill/ao3-bookmark-tools/issues
-// @downloadURL  https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js
-// @updateURL    https://raw.githubusercontent.com/lostquill/ao3-bookmark-tools/main/ao3-bookmark-tools.user.js
+// @homepageURL  https://github.com/lostquill/ao3-userscript-bookmark-tools
+// @supportURL   https://github.com/lostquill/ao3-userscript-bookmark-tools/issues
+// @downloadURL  https://raw.githubusercontent.com/lostquill/ao3-userscript-bookmark-tools/main/ao3-bookmark-tools.user.js
+// @updateURL    https://raw.githubusercontent.com/lostquill/ao3-userscript-bookmark-tools/main/ao3-bookmark-tools.user.js
 // @match        https://archiveofourown.org/*
 // @grant        GM_registerMenuCommand
 // @grant        GM_getValue
