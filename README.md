@@ -1,4 +1,4 @@
-# AO3 Bookmark Tools
+# AO3 Userscript Bookmark Tools
 
 A userscript for [Archive of Our Own](https://archiveofourown.org) for readers who keep two collections of bookmarks, for example "WIP" for works in progress and "TBR" for completed works to read. It does three things:
 
