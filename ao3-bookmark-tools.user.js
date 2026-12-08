@@ -15,6 +15,8 @@
 // @grant        GM_setValue
 // ==/UserScript==
 
+/* eslint-disable no-multi-spaces */ // the spaces line up the comments
+
 (function () {
   'use strict';
 
